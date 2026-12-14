@@ -276,7 +276,7 @@ function viewGoal() {
       return '<button class="stab' + (st === x ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (st === x) + '" data-state="' + esc(x) + '">' + '<span class="tone-' + tone(b.health) + '" style="width:10px;height:10px;border-radius:50%;background:var(--tone);margin-left:4px" aria-hidden="true"></span>' + esc(x || 'All states') + ' <span class="d">' + esc(sub) + '</span></button>';
     }).join('') + '</div>';
   }
-  h += journey(g, ms.filter(inSt));
+  h += journey(g, ms.filter(inSt), tasks);
   if (hold) h += inWay(hold, g);
   const loose = tasks.filter(t => !t.milestone || !M.m[t.milestone]);
   h += '<div class="cols"><div>' + ms.filter(inSt).map((m, i) => chapter(m, i, tasks.filter(t => t.milestone === m.id))).join('') +
@@ -288,22 +288,23 @@ function viewGoal() {
     '<form class="compose" data-form="update" data-goal="' + esc(g0.id) + '"><label class="lbl" for="upd" style="margin-top:0;display:block">Post an update for the team</label><textarea id="upd" name="text" placeholder="What changed? What is next?"></textarea><div class="r"><button class="btn sm primary" type="submit">Post</button></div></form></aside></div>';
   return h;
 }
-function journey(g, ms) {
+function journey(g, ms, tasks) {
   const pts = [S.today, g.target, g.plannedFinish].concat(ms.map(m => m.due)).filter(Boolean);
   const s0 = g.start && g.start < S.today ? g.start : pts.reduce((a, b) => a < b ? a : b);
   const e0 = pts.reduce((a, b) => a > b ? a : b), span = Math.max(1, L.diff(e0, s0));
   const x = d => clamp(L.diff(d, s0) / span * 100, 0, 100);
   const tx = x(S.today), late = g.plannedFinish && g.target && g.plannedFinish > g.target;
+  const hm = tasks ? journeyMarks(tasks, x, ms.map(m => x(m.due)).concat([tx])) : '';
   const info = g.state !== 'Active' ? esc(g.state) : late ? 'Forecast <b>' + fmt(g.plannedFinish) + '</b>, ' + plural(-g.daysToSpare, 'day') + ' after the target' : g.plannedFinish ? 'Forecast <b>' + fmt(g.plannedFinish) + '</b>' + (g.daysToSpare > 0 ? ', ' + plural(g.daysToSpare, 'day') + ' to spare' : ', right on the target') : 'No forecast yet';
   return '<section class="card journey"><div class="jh"><span>Started <b>' + (g.start ? fmt(g.start) : 'not yet') + '</b> · ' + Math.round(timePct(g)) + '% of the time used · ' + (g.doneCount || 0) + ' of ' + plural(g.total || 0, 'task') + ' done</span><span>' + info + '</span></div>' +
-    '<div class="track" role="img" aria-label="Journey from start to target with milestones">' +
+    '<div class="track" role="img" aria-label="Journey from start to target with milestones' + (hm ? ', open approvals and overdue work' : '') + '">' +
     '<div class="base"></div><div class="past" style="--w:' + tx.toFixed(2) + '%"></div>' +
     (late ? '<div class="late" style="left:' + x(g.target).toFixed(2) + '%;width:' + (x(g.plannedFinish) - x(g.target)).toFixed(2) + '%"></div>' : '') +
     ms.map((m, i) => '<button class="stn ' + (i % 2 || Math.abs(x(m.due) - x(g.target)) < 12 ? 'dn' : 'up') + (m.done ? ' done' : m.late ? ' bad' : m.atRisk ? ' warn' : '') + '" type="button" data-jump="ms-' + esc(m.id) + '" data-ms="' + esc(m.id) + '" style="left:' + x(m.due).toFixed(2) + '%;--i:' + i + '"><span class="o">' + (m.done ? icon('check', 13, ' stroke-width="2.6"') : '') + '</span><span class="l"><b>' + esc(m.title) + '</b><span>' + (m.done ? 'Done' : 'by ' + fmt(m.due)) + '</span></span></button>').join('') +
     '<div class="mark" style="left:' + tx.toFixed(2) + '%"><span class="ml">Today</span><span class="me"></span></div>' +
     (g.target ? '<div class="flag' + (x(g.target) > 85 ? ' right' : '') + '" style="left:' + x(g.target).toFixed(2) + '%">' + flagSvg + '<span class="fl">Target ' + fmt(g.target) + '</span></div>' : '') +
-    (late ? '<div class="fore" style="left:' + x(g.plannedFinish).toFixed(2) + '%"><span>Forecast ' + fmt(g.plannedFinish) + '</span></div>' : '') +
-    '</div></section>';
+    (late ? '<div class="fore" style="left:' + x(g.plannedFinish).toFixed(2) + '%"><span>Forecast ' + fmt(g.plannedFinish) + '</span></div>' : '') + hm +
+    '</div>' + (hm ? '<div class="hzkey jkey"><span><i class="k s2"></i>Milestone</span><span><i class="k hm ap"></i>Approval</span><span><i class="k hm od"></i>Overdue, with days late</span>' + (hm.indexOf('hm many') >= 0 ? '<span><i class="k hm many">2</i>More than one on the same day</span>' : '') + '</div>' : '') + '</section>';
 }
 function inWay(t, g) {
   const days = t.statusDays || 0, blocked = t.status === 'Blocked';

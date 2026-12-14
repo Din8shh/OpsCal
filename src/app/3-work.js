@@ -27,13 +27,48 @@ function viewWork() {
 }
 
 // ================================================================ Horizon (calendar)
-// Open approvals and overdue work on a goal's bar, at their current deadline. Tap one to open it.
+// Open approvals and overdue work, at their current deadline. Tap one to open it.
+// Used on the Horizon bars and on a goal's journey line.
+function markList(list) {
+  return list.filter(t => !t.done && !t.cancelled && t.currentDeadline && (t.type === 'Approval' || t.overdueBy > 0));
+}
+function markTip(t) {
+  const ap = t.type === 'Approval', od = t.overdueBy > 0;
+  return (ap ? 'Approval: ' : '') + t.title + (ap ? (t.owner ? ', with ' + t.owner : ', no approver yet') + ' (' + t.status.toLowerCase() + ')' : t.owner ? ', ' + t.owner : '') +
+    (od ? ', ' + plural(t.overdueBy, 'day') + ' late' : ', due ' + fmt(t.currentDeadline));
+}
+function mark1(t, left, extra) {
+  const ap = t.type === 'Approval', od = t.overdueBy > 0, tip = markTip(t);
+  return '<button class="hm' + (ap ? ' ap' : '') + (od ? ' od' : '') + '" type="button" data-open="' + esc(t.id) + '" style="left:' + left.toFixed(2) + '%' + (extra || '') + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (od ? '<span class="d">+' + t.overdueBy + 'd</span>' : '') + '</button>';
+}
 function marks(g, x) {
-  return D.tasks.filter(t => t.goal === g.id && !t.done && !t.cancelled && t.currentDeadline && (t.type === 'Approval' || t.overdueBy > 0)).map(t => {
-    const ap = t.type === 'Approval', od = t.overdueBy > 0;
-    const tip = (ap ? 'Approval: ' : '') + t.title + (ap ? (t.owner ? ', with ' + t.owner : ', no approver yet') + ' (' + t.status.toLowerCase() + ')' : t.owner ? ', ' + t.owner : '') +
-      (od ? ', ' + plural(t.overdueBy, 'day') + ' late' : ', due ' + fmt(t.currentDeadline));
-    return '<button class="hm' + (ap ? ' ap' : '') + (od ? ' od' : '') + '" type="button" data-open="' + esc(t.id) + '" style="left:' + x(t.currentDeadline).toFixed(2) + '%" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (od ? '<span class="d">+' + t.overdueBy + 'd</span>' : '') + '</button>';
+  return markList(D.tasks.filter(t => t.goal === g.id)).map(t => mark1(t, x(t.currentDeadline))).join('');
+}
+// On the journey line: a marker that would sit on a milestone or the Today dot moves just beside
+// it, on the line; markers closer than 14px become one marker with a count, which lists them when
+// tapped. A days-late label sits
+// on the left (the past side) when there is room, else on the right, else only in the tooltip.
+function journeyMarks(list, x, stations) {
+  const vw = window.innerWidth || 1280, small = vw <= 600;
+  const w = Math.max(200, Math.min(vw, 1280) - 2 * Math.max(16, vw * 0.03) - (small ? 68 : 124));
+  const groups = [], spx = stations.map(s => s / 100 * w);
+  markList(list).sort(byKey(t => t.currentDeadline)).forEach(t => {
+    const p = x(t.currentDeadline), at = p / 100 * w;
+    const near = spx.filter(s => Math.abs(s - at) < 18).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0];
+    const side = near === undefined ? 0 : at <= near ? -1 : 1, px = at + side * 19, last = groups[groups.length - 1];
+    if (last && px - last.px < 14) last.ts.push(t); else groups.push({ p: p, px: px, side: side, ts: [t] });
+  });
+  const edge = small ? -30 : -58, room = 46, clear = (a, b) => !spx.some(s => s > a - 9 && s < b + 9);
+  return groups.map((gr, i) => {
+    const ts = gr.ts, late = Math.max.apply(null, ts.map(t => t.overdueBy || 0)), prev = groups[i - 1], next = groups[i + 1];
+    const leftOk = gr.side <= 0 && gr.px - room > edge && (!prev || gr.px - prev.px > room) && clear(gr.px - room, gr.px - 8);
+    const rightOk = (!next || next.px - gr.px > room) && clear(gr.px + 8, gr.px + room);
+    const lab = late > 0 && (leftOk || rightOk) ? '<span class="d">+' + late + 'd</span>' : '';
+    const cls = 'hm' + (ts.length > 1 ? ' many' : '') + (lab && !leftOk ? ' r' : '') + (ts.some(t => t.type === 'Approval') ? ' ap' : '') + (late > 0 ? ' od' : '');
+    const style = 'left:' + gr.p.toFixed(2) + '%' + (gr.side ? ';margin-left:' + gr.side * 19 + 'px' : '');
+    if (ts.length === 1) { const tip = markTip(ts[0]); return '<button class="' + cls + '" type="button" data-open="' + esc(ts[0].id) + '" style="' + style + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + lab + '</button>'; }
+    const tip = ts.length + ' items: ' + ts.map(markTip).join('; ');
+    return '<button class="' + cls + '" type="button" data-marks="' + esc(ts.map(t => t.id).join(',')) + '" aria-haspopup="menu" style="' + style + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + ts.length + lab + '</button>';
   }).join('');
 }
 const APL = '<span class="apl">' + icon('approve', 13) + 'Approval</span> ';

@@ -499,7 +499,7 @@ function viewGoal() {
       return '<button class="stab' + (st === x ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (st === x) + '" data-state="' + esc(x) + '">' + '<span class="tone-' + tone(b.health) + '" style="width:10px;height:10px;border-radius:50%;background:var(--tone);margin-left:4px" aria-hidden="true"></span>' + esc(x || 'All states') + ' <span class="d">' + esc(sub) + '</span></button>';
     }).join('') + '</div>';
   }
-  h += journey(g, ms.filter(inSt));
+  h += journey(g, ms.filter(inSt), tasks);
   if (hold) h += inWay(hold, g);
   const loose = tasks.filter(t => !t.milestone || !M.m[t.milestone]);
   h += '<div class="cols"><div>' + ms.filter(inSt).map((m, i) => chapter(m, i, tasks.filter(t => t.milestone === m.id))).join('') +
@@ -511,22 +511,23 @@ function viewGoal() {
     '<form class="compose" data-form="update" data-goal="' + esc(g0.id) + '"><label class="lbl" for="upd" style="margin-top:0;display:block">Post an update for the team</label><textarea id="upd" name="text" placeholder="What changed? What is next?"></textarea><div class="r"><button class="btn sm primary" type="submit">Post</button></div></form></aside></div>';
   return h;
 }
-function journey(g, ms) {
+function journey(g, ms, tasks) {
   const pts = [S.today, g.target, g.plannedFinish].concat(ms.map(m => m.due)).filter(Boolean);
   const s0 = g.start && g.start < S.today ? g.start : pts.reduce((a, b) => a < b ? a : b);
   const e0 = pts.reduce((a, b) => a > b ? a : b), span = Math.max(1, L.diff(e0, s0));
   const x = d => clamp(L.diff(d, s0) / span * 100, 0, 100);
   const tx = x(S.today), late = g.plannedFinish && g.target && g.plannedFinish > g.target;
+  const hm = tasks ? journeyMarks(tasks, x, ms.map(m => x(m.due)).concat([tx])) : '';
   const info = g.state !== 'Active' ? esc(g.state) : late ? 'Forecast <b>' + fmt(g.plannedFinish) + '</b>, ' + plural(-g.daysToSpare, 'day') + ' after the target' : g.plannedFinish ? 'Forecast <b>' + fmt(g.plannedFinish) + '</b>' + (g.daysToSpare > 0 ? ', ' + plural(g.daysToSpare, 'day') + ' to spare' : ', right on the target') : 'No forecast yet';
   return '<section class="card journey"><div class="jh"><span>Started <b>' + (g.start ? fmt(g.start) : 'not yet') + '</b> · ' + Math.round(timePct(g)) + '% of the time used · ' + (g.doneCount || 0) + ' of ' + plural(g.total || 0, 'task') + ' done</span><span>' + info + '</span></div>' +
-    '<div class="track" role="img" aria-label="Journey from start to target with milestones">' +
+    '<div class="track" role="img" aria-label="Journey from start to target with milestones' + (hm ? ', open approvals and overdue work' : '') + '">' +
     '<div class="base"></div><div class="past" style="--w:' + tx.toFixed(2) + '%"></div>' +
     (late ? '<div class="late" style="left:' + x(g.target).toFixed(2) + '%;width:' + (x(g.plannedFinish) - x(g.target)).toFixed(2) + '%"></div>' : '') +
     ms.map((m, i) => '<button class="stn ' + (i % 2 || Math.abs(x(m.due) - x(g.target)) < 12 ? 'dn' : 'up') + (m.done ? ' done' : m.late ? ' bad' : m.atRisk ? ' warn' : '') + '" type="button" data-jump="ms-' + esc(m.id) + '" data-ms="' + esc(m.id) + '" style="left:' + x(m.due).toFixed(2) + '%;--i:' + i + '"><span class="o">' + (m.done ? icon('check', 13, ' stroke-width="2.6"') : '') + '</span><span class="l"><b>' + esc(m.title) + '</b><span>' + (m.done ? 'Done' : 'by ' + fmt(m.due)) + '</span></span></button>').join('') +
     '<div class="mark" style="left:' + tx.toFixed(2) + '%"><span class="ml">Today</span><span class="me"></span></div>' +
     (g.target ? '<div class="flag' + (x(g.target) > 85 ? ' right' : '') + '" style="left:' + x(g.target).toFixed(2) + '%">' + flagSvg + '<span class="fl">Target ' + fmt(g.target) + '</span></div>' : '') +
-    (late ? '<div class="fore" style="left:' + x(g.plannedFinish).toFixed(2) + '%"><span>Forecast ' + fmt(g.plannedFinish) + '</span></div>' : '') +
-    '</div></section>';
+    (late ? '<div class="fore" style="left:' + x(g.plannedFinish).toFixed(2) + '%"><span>Forecast ' + fmt(g.plannedFinish) + '</span></div>' : '') + hm +
+    '</div>' + (hm ? '<div class="hzkey jkey"><span><i class="k s2"></i>Milestone</span><span><i class="k hm ap"></i>Approval</span><span><i class="k hm od"></i>Overdue, with days late</span>' + (hm.indexOf('hm many') >= 0 ? '<span><i class="k hm many">2</i>More than one on the same day</span>' : '') + '</div>' : '') + '</section>';
 }
 function inWay(t, g) {
   const days = t.statusDays || 0, blocked = t.status === 'Blocked';
@@ -610,13 +611,48 @@ function viewWork() {
 }
 
 // ================================================================ Horizon (calendar)
-// Open approvals and overdue work on a goal's bar, at their current deadline. Tap one to open it.
+// Open approvals and overdue work, at their current deadline. Tap one to open it.
+// Used on the Horizon bars and on a goal's journey line.
+function markList(list) {
+  return list.filter(t => !t.done && !t.cancelled && t.currentDeadline && (t.type === 'Approval' || t.overdueBy > 0));
+}
+function markTip(t) {
+  const ap = t.type === 'Approval', od = t.overdueBy > 0;
+  return (ap ? 'Approval: ' : '') + t.title + (ap ? (t.owner ? ', with ' + t.owner : ', no approver yet') + ' (' + t.status.toLowerCase() + ')' : t.owner ? ', ' + t.owner : '') +
+    (od ? ', ' + plural(t.overdueBy, 'day') + ' late' : ', due ' + fmt(t.currentDeadline));
+}
+function mark1(t, left, extra) {
+  const ap = t.type === 'Approval', od = t.overdueBy > 0, tip = markTip(t);
+  return '<button class="hm' + (ap ? ' ap' : '') + (od ? ' od' : '') + '" type="button" data-open="' + esc(t.id) + '" style="left:' + left.toFixed(2) + '%' + (extra || '') + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (od ? '<span class="d">+' + t.overdueBy + 'd</span>' : '') + '</button>';
+}
 function marks(g, x) {
-  return D.tasks.filter(t => t.goal === g.id && !t.done && !t.cancelled && t.currentDeadline && (t.type === 'Approval' || t.overdueBy > 0)).map(t => {
-    const ap = t.type === 'Approval', od = t.overdueBy > 0;
-    const tip = (ap ? 'Approval: ' : '') + t.title + (ap ? (t.owner ? ', with ' + t.owner : ', no approver yet') + ' (' + t.status.toLowerCase() + ')' : t.owner ? ', ' + t.owner : '') +
-      (od ? ', ' + plural(t.overdueBy, 'day') + ' late' : ', due ' + fmt(t.currentDeadline));
-    return '<button class="hm' + (ap ? ' ap' : '') + (od ? ' od' : '') + '" type="button" data-open="' + esc(t.id) + '" style="left:' + x(t.currentDeadline).toFixed(2) + '%" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (od ? '<span class="d">+' + t.overdueBy + 'd</span>' : '') + '</button>';
+  return markList(D.tasks.filter(t => t.goal === g.id)).map(t => mark1(t, x(t.currentDeadline))).join('');
+}
+// On the journey line: a marker that would sit on a milestone or the Today dot moves just beside
+// it, on the line; markers closer than 14px become one marker with a count, which lists them when
+// tapped. A days-late label sits
+// on the left (the past side) when there is room, else on the right, else only in the tooltip.
+function journeyMarks(list, x, stations) {
+  const vw = window.innerWidth || 1280, small = vw <= 600;
+  const w = Math.max(200, Math.min(vw, 1280) - 2 * Math.max(16, vw * 0.03) - (small ? 68 : 124));
+  const groups = [], spx = stations.map(s => s / 100 * w);
+  markList(list).sort(byKey(t => t.currentDeadline)).forEach(t => {
+    const p = x(t.currentDeadline), at = p / 100 * w;
+    const near = spx.filter(s => Math.abs(s - at) < 18).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0];
+    const side = near === undefined ? 0 : at <= near ? -1 : 1, px = at + side * 19, last = groups[groups.length - 1];
+    if (last && px - last.px < 14) last.ts.push(t); else groups.push({ p: p, px: px, side: side, ts: [t] });
+  });
+  const edge = small ? -30 : -58, room = 46, clear = (a, b) => !spx.some(s => s > a - 9 && s < b + 9);
+  return groups.map((gr, i) => {
+    const ts = gr.ts, late = Math.max.apply(null, ts.map(t => t.overdueBy || 0)), prev = groups[i - 1], next = groups[i + 1];
+    const leftOk = gr.side <= 0 && gr.px - room > edge && (!prev || gr.px - prev.px > room) && clear(gr.px - room, gr.px - 8);
+    const rightOk = (!next || next.px - gr.px > room) && clear(gr.px + 8, gr.px + room);
+    const lab = late > 0 && (leftOk || rightOk) ? '<span class="d">+' + late + 'd</span>' : '';
+    const cls = 'hm' + (ts.length > 1 ? ' many' : '') + (lab && !leftOk ? ' r' : '') + (ts.some(t => t.type === 'Approval') ? ' ap' : '') + (late > 0 ? ' od' : '');
+    const style = 'left:' + gr.p.toFixed(2) + '%' + (gr.side ? ';margin-left:' + gr.side * 19 + 'px' : '');
+    if (ts.length === 1) { const tip = markTip(ts[0]); return '<button class="' + cls + '" type="button" data-open="' + esc(ts[0].id) + '" style="' + style + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + lab + '</button>'; }
+    const tip = ts.length + ' items: ' + ts.map(markTip).join('; ');
+    return '<button class="' + cls + '" type="button" data-marks="' + esc(ts.map(t => t.id).join(',')) + '" aria-haspopup="menu" style="' + style + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + ts.length + lab + '</button>';
   }).join('');
 }
 const APL = '<span class="apl">' + icon('approve', 13) + 'Approval</span> ';
@@ -1247,6 +1283,17 @@ function statusMenu(btn) {
   pop.style.left = clamp(r.right - pop.offsetWidth, 10, innerWidth - pop.offsetWidth - 10) + 'px';
   const f = pop.querySelector('[aria-current]') || pop.querySelector('button'); if (f) f.focus();
 }
+// a grouped marker on the journey line: list what it holds, tap one to open it
+function marksMenu(btn) {
+  const ts = btn.dataset.marks.split(',').map(id => M.t[id]).filter(Boolean), pop = $('#pop'), r = btn.getBoundingClientRect();
+  if (!ts.length) return;
+  pop.innerHTML = ts.map(t => '<button type="button" role="menuitem" class="mk tone-' + (t.overdueBy > 0 ? 'bad' : 'done') + '" data-open="' + esc(t.id) + '"><span class="t">' + (t.type === 'Approval' ? APL : '') + esc(t.title) +
+    '<span class="s">' + esc((t.owner ? firstName(t.owner) + ' · ' : '') + ((t.statesEff || []).length === 1 ? t.statesEff[0] + ' · ' : '') + (t.overdueBy > 0 ? plural(t.overdueBy, 'day') + ' late' : 'due ' + fmt(t.currentDeadline))) + '</span></span></button>').join('');
+  pop.setAttribute('role', 'menu'); pop.hidden = false; popFrom = btn;
+  pop.style.top = Math.max(10, Math.min(r.bottom + 8, innerHeight - pop.offsetHeight - 10)) + 'px';
+  pop.style.left = clamp(r.left + r.width / 2 - pop.offsetWidth / 2, 10, innerWidth - pop.offsetWidth - 10) + 'px';
+  const f = pop.querySelector('button'); if (f) f.focus();
+}
 function closePop(back) { const p = $('#pop'); if (p.hidden) return; p.hidden = true; if (back && popFrom && document.contains(popFrom)) popFrom.focus(); popFrom = null; }
 
 // ================================================================ Jump to (Ctrl or Cmd K)
@@ -1462,11 +1509,12 @@ document.addEventListener('click', e => {
   const c = e.target.closest('button, a, [data-pi]');
   if (!c) { closePop(); return; }
   const d = c.dataset;
-  if (!c.closest('#pop') && !d.menu) closePop();
+  if (!c.closest('#pop') && !d.menu && !d.marks) closePop();
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.set) { e.preventDefault(); closePop(); quickStatus(d.set, d.to, popFrom && document.contains(popFrom) ? popFrom : c); return; }
   if (d.menu) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else statusMenu(c); return; }
-  if (d.open) { e.preventDefault(); openSheet(d.open); return; }
+  if (d.marks) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else marksMenu(c); return; }
+  if (d.open) { e.preventDefault(); if (c.closest('#pop')) closePop(); openSheet(d.open); return; }
   if (d.nudge) { nudge(d.nudge); return; }
   if (d.share) { share(d.share, c); return; }
   if (d.close === 'sheet') { closeSheet(); return; }

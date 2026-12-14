@@ -584,11 +584,25 @@ button.dep:hover,a.dep:hover{background:color-mix(in srgb,var(--soft) 60%,var(--
 .pl .nav2{position:sticky;bottom:0;background:var(--bg);padding-bottom:4px;z-index:2;box-shadow:0 -14px 14px -10px var(--bg)}
 @media(max-width:560px){.toast{width:calc(100vw - 24px);bottom:12px;justify-content:space-between}}
 /* Horizon: approvals and overdue work on the goal bars */
-.lane .hm{position:absolute;top:15px;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:var(--card);padding:0;cursor:pointer;z-index:1}
-.lane .hm.od:not(.ap){background:var(--bad);border-color:var(--bad)}
-.lane .hm.ap.od{border-color:var(--bad);box-shadow:inset 0 0 0 2px var(--card),inset 0 0 0 6px var(--bad)}
-.lane .hm .d{position:absolute;left:12px;top:-6px;font-size:11px;font-weight:650;color:var(--bad-ink);background:var(--card);border-radius:4px;padding:0 3px;line-height:16px;white-space:nowrap;pointer-events:none}
-.lane .hm:hover,.lane .hm:focus-visible{transform:translate(-50%,-50%) scale(1.25)}
+/* (also on a goal's journey line) */
+.hm{position:absolute;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:var(--card);padding:0;cursor:pointer;z-index:1;box-sizing:border-box}
+.lane .hm{top:15px}
+.track .hm{top:77px;z-index:3;transition:transform .25s var(--spring)}
+.hm.od:not(.ap){background:var(--bad);border-color:var(--bad)}
+.hm.ap.od{border-color:var(--bad);box-shadow:inset 0 0 0 2px var(--card),inset 0 0 0 6px var(--bad)}
+.hm .d{position:absolute;left:12px;top:-6px;font-size:11px;font-weight:650;color:var(--bad-ink);background:var(--card);border-radius:4px;padding:0 3px;line-height:16px;white-space:nowrap;pointer-events:none}
+.hm:hover,.hm:focus-visible{transform:translate(-50%,-50%) scale(1.25)}
+.hm.many{width:auto;min-width:18px;height:18px;border-radius:9px;padding:0 4px;font-family:inherit;font-size:10.5px;font-weight:700;line-height:14px;color:var(--accent);display:grid;place-items:center;font-variant-numeric:tabular-nums}
+.hm.many.od{background:var(--card);border-color:var(--bad);color:var(--bad-ink);box-shadow:none}
+.hm.many .d{left:calc(100% + 3px);top:0}
+.track .hm .d{left:auto;right:12px}.track .hm.r .d{right:auto;left:12px}
+.track .hm.many .d{right:calc(100% + 3px)}.track .hm.many.r .d{right:auto;left:calc(100% + 3px)}
+.pop .mk{align-items:flex-start;max-width:340px}.pop .mk::before{margin-top:6px;flex:none}.pop .mk .t{display:block;line-height:1.35}.pop .mk .s{display:block;font-size:12.5px;font-weight:400;color:var(--faint);margin-top:2px}
+.track .hm::after{content:"";position:absolute;inset:-5px;border-radius:50%}
+.intro .track .hm{animation:pop .6s var(--spring) both;animation-delay:.75s}
+.jkey{margin-top:30px;font-size:12.5px;gap:14px}
+.hzkey .k.s2{width:11px;height:11px;border-radius:50%;border:2.5px solid var(--time);background:var(--card)}
+.hzkey .k.hm.many{width:auto;height:15px;min-width:15px;border-radius:8px;font-size:9.5px;line-height:11px;padding:0 3px;text-align:center}
 .hzkey{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:13px;color:var(--mute)}
 .hzkey span{display:inline-flex;align-items:center;gap:7px}
 .hzkey .k{position:static;display:inline-block;transform:none}
