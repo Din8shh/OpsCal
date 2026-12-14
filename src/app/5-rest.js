@@ -83,6 +83,17 @@ function statusMenu(btn) {
   pop.style.left = clamp(r.right - pop.offsetWidth, 10, innerWidth - pop.offsetWidth - 10) + 'px';
   const f = pop.querySelector('[aria-current]') || pop.querySelector('button'); if (f) f.focus();
 }
+// a grouped marker on the journey line: list what it holds, tap one to open it
+function marksMenu(btn) {
+  const ts = btn.dataset.marks.split(',').map(id => M.t[id]).filter(Boolean), pop = $('#pop'), r = btn.getBoundingClientRect();
+  if (!ts.length) return;
+  pop.innerHTML = ts.map(t => '<button type="button" role="menuitem" class="mk tone-' + (t.overdueBy > 0 ? 'bad' : 'done') + '" data-open="' + esc(t.id) + '"><span class="t">' + (t.type === 'Approval' ? APL : '') + esc(t.title) +
+    '<span class="s">' + esc((t.owner ? firstName(t.owner) + ' · ' : '') + ((t.statesEff || []).length === 1 ? t.statesEff[0] + ' · ' : '') + (t.overdueBy > 0 ? plural(t.overdueBy, 'day') + ' late' : 'due ' + fmt(t.currentDeadline))) + '</span></span></button>').join('');
+  pop.setAttribute('role', 'menu'); pop.hidden = false; popFrom = btn;
+  pop.style.top = Math.max(10, Math.min(r.bottom + 8, innerHeight - pop.offsetHeight - 10)) + 'px';
+  pop.style.left = clamp(r.left + r.width / 2 - pop.offsetWidth / 2, 10, innerWidth - pop.offsetWidth - 10) + 'px';
+  const f = pop.querySelector('button'); if (f) f.focus();
+}
 function closePop(back) { const p = $('#pop'); if (p.hidden) return; p.hidden = true; if (back && popFrom && document.contains(popFrom)) popFrom.focus(); popFrom = null; }
 
 // ================================================================ Jump to (Ctrl or Cmd K)
@@ -298,11 +309,12 @@ document.addEventListener('click', e => {
   const c = e.target.closest('button, a, [data-pi]');
   if (!c) { closePop(); return; }
   const d = c.dataset;
-  if (!c.closest('#pop') && !d.menu) closePop();
+  if (!c.closest('#pop') && !d.menu && !d.marks) closePop();
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.set) { e.preventDefault(); closePop(); quickStatus(d.set, d.to, popFrom && document.contains(popFrom) ? popFrom : c); return; }
   if (d.menu) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else statusMenu(c); return; }
-  if (d.open) { e.preventDefault(); openSheet(d.open); return; }
+  if (d.marks) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else marksMenu(c); return; }
+  if (d.open) { e.preventDefault(); if (c.closest('#pop')) closePop(); openSheet(d.open); return; }
   if (d.nudge) { nudge(d.nudge); return; }
   if (d.share) { share(d.share, c); return; }
   if (d.close === 'sheet') { closeSheet(); return; }
