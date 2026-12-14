@@ -29,12 +29,17 @@ var SAMPLE_DATA = (function () {
       { team: 'Business Head', person: 'Arjun M.', role: 'Business Head', active: true },
       { team: 'Strategy', person: 'Dinesh Y.', role: 'Strategy', active: true },
       { team: 'Head office', person: 'Rohit V.', role: 'Head office controller', active: true },
-      { team: 'Operations', person: 'Farhan A.', role: 'State head', active: true, state: 'Rajasthan' },
-      { team: 'Operations', person: 'Jignesh P.', role: 'State head', active: true, state: 'Gujarat' },
-      { team: 'Operations', person: 'Vikram S.', role: 'State head', active: true, state: 'Madhya Pradesh' },
-      { team: 'Operations', person: 'Harpreet K.', role: 'State head', active: true, state: 'Punjab' },
-      { team: 'Operations', person: 'Manoj T.', role: 'State head', active: true, state: 'Haryana' },
-      { team: 'Operations', person: 'Srinivas R.', role: 'State head', active: true, state: 'Telangana' }
+      { team: 'Head office', person: 'Kavita N.', role: 'Legal and admin', active: true },
+      { team: 'Finance', person: 'Amit G.', role: 'Accounts', active: true, states: ['Haryana', 'Punjab'] },
+      { team: 'HR', person: 'Sana K.', role: 'HR Executive', active: true, states: ['Madhya Pradesh', 'Rajasthan', 'Gujarat'] },
+      { team: 'Maintenance', person: 'Deepak R.', role: 'Maintenance Engineer', active: true, states: ['Haryana', 'Punjab'] },
+      { team: 'Maintenance', person: 'Imran S.', role: 'Maintenance Engineer', active: true, states: ['Madhya Pradesh', 'Rajasthan'] },
+      { team: 'Operations', person: 'Farhan A.', role: 'State head', active: true, state: 'Rajasthan', states: ['Rajasthan'] },
+      { team: 'Operations', person: 'Jignesh P.', role: 'State head', active: true, state: 'Gujarat', states: ['Gujarat'] },
+      { team: 'Operations', person: 'Vikram S.', role: 'State head', active: true, state: 'Madhya Pradesh', states: ['Madhya Pradesh'] },
+      { team: 'Operations', person: 'Harpreet K.', role: 'State head', active: true, state: 'Punjab', states: ['Punjab'] },
+      { team: 'Operations', person: 'Manoj T.', role: 'State head', active: true, state: 'Haryana', states: ['Haryana'] },
+      { team: 'Operations', person: 'Srinivas R.', role: 'State head', active: true, state: 'Telangana', states: ['Telangana'] }
     ],
     goals: [
       { id: 'G-01', title: 'Move payroll to the new HR system', doneMeans: 'April payroll runs fully on the new system', target: '2027-04-01', owner: 'Kiran D.', area: 'Tech', priority: 'High', state: 'Active', states: ['Head office'] },

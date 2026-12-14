@@ -35,7 +35,7 @@ var TABLES = {
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
            auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
-  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active', 'State head of'], keys: ['team', 'person', 'role', 'active', 'state'], dates: [] }
+  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Works in states', 'State head of', 'Active'], keys: ['team', 'person', 'role', 'states', 'state', 'active'], dates: [], lists: ['states'] }
 };
 var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
 var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];
@@ -719,6 +719,35 @@ var GoalActions = (function () {
       db.people.forEach(function (x) { if (x.state === st) x.state = ''; });
       if (name) { person(db, name, d.team); db.people.filter(function (x) { return x.person === name; })[0].state = st; }
       return st;
+    },
+    // The team directory: add or edit a person ahead of time so they can be picked from lists
+    savePerson: function (db, d, ctx) {
+      var name = need(d.person, 'Type their name.'), team = need(d.team, 'Pick their team.'), p, states = allStates(db);
+      if (str(d.original)) {
+        p = db.people.filter(function (x) { return x.person === d.original; })[0]; if (!p) fail('That person is no longer on the list. Refresh to see the latest.');
+        if (name !== p.person) {
+          if (db.people.some(function (x) { return x.person === name; })) fail(name + ' is already on the list.');
+          var old = p.person;
+          db.tasks.forEach(function (t) { if (t.owner === old) t.owner = name; if (t.clearBy === old) t.clearBy = name; });
+          db.goals.forEach(function (g) { if (g.owner === old) g.owner = name; });
+          p.person = name;
+        }
+      } else {
+        if (db.people.some(function (x) { return x.person === name; })) fail(name + ' is already on the list. Open them from the list to make changes.');
+        p = { person: name, role: '', states: [], state: '', active: true }; db.people.push(p);
+      }
+      p.team = team;
+      if (d.role !== undefined) p.role = str(d.role);
+      if (d.states !== undefined) p.states = L.list(d.states).filter(function (x) { return states.indexOf(x) >= 0; });
+      if (d.active !== undefined) p.active = d.active !== false;
+      if (d.headOf !== undefined) {
+        var h = str(d.headOf); if (h && states.indexOf(h) < 0) fail(h + ' is not on the list of states.');
+        if (h) db.people.forEach(function (x) { if (x !== p && x.state === h) x.state = ''; });
+        p.state = h;
+        if (h && L.list(p.states).indexOf(h) < 0) p.states = L.list(p.states).concat([h]);
+      }
+      log(db, ctx, '', '', (d.original ? 'Updated ' : 'Added ') + name + ' (' + team + ') in Teams & People');
+      return name;
     },
     addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; }
   };

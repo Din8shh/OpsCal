@@ -34,7 +34,7 @@ var TABLES = {
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
            auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
-  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active', 'State head of'], keys: ['team', 'person', 'role', 'active', 'state'], dates: [] }
+  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Works in states', 'State head of', 'Active'], keys: ['team', 'person', 'role', 'states', 'state', 'active'], dates: [], lists: ['states'] }
 };
 var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
 var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];

@@ -165,6 +165,14 @@ assert.strictEqual(sheets['Teams & People'].data.find(x => x[1] === 'Manoj T.')[
 r = post('setStateHead', { state: 'Haryana', person: 'Sunil P.' }); assert.ok(r.ok, r.error);
 assert.strictEqual(r.data.people.find(x => x.person === 'Manoj T.').state, '', 'one head per state');
 assert.match(post('setStateHead', { state: 'Goa', person: 'X' }).error, /not on the list/);
+// team directory
+r = post('savePerson', { person: 'Deepak R.', team: 'Maintenance', role: 'Engineer', states: ['Haryana', 'Punjab'] }); assert.ok(r.ok, r.error);
+assert.deepStrictEqual(r.data.people.find(x => x.person === 'Deepak R.').states, ['Haryana', 'Punjab']);
+assert.match(post('savePerson', { person: 'Deepak R.', team: 'Maintenance' }).error, /already on the list/);
+r = post('savePerson', { original: 'Deepak R.', person: 'Deepak Rao', team: 'Maintenance', headOf: 'Punjab', active: true }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.people.find(x => x.person === 'Deepak Rao').state, 'Punjab');
+assert.strictEqual(r.data.people.find(x => x.person === 'Ravi K.').state, '', 'Punjab has one head');
+const tp = sheets['Teams & People'].data; assert.strictEqual(tp.find(x => x[1] === 'Deepak Rao')[tp[0].indexOf('Works in states')], 'Haryana, Punjab');
 // first tasks of a new goal can be repeated in each state, each with its own owner
 r = post('addGoal', { title: 'Park the machines', owner: 'Sunil P.', target: '2027-08-31', states: ['Punjab', 'Haryana'], tasks: [{ title: 'Move machines to parking', due: '2027-05-31', repeat: true, perState: [{ state: 'Punjab', owner: 'Ravi K.', due: '2027-05-31' }, { state: 'Haryana', owner: 'Sunil P.', due: '2027-05-20' }] }] });
 assert.ok(r.ok, r.error);

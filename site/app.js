@@ -209,12 +209,13 @@ var store = (function () {
     if (p[0] === 'tasks') return { name: 'tasks', params: params, key: 'tasks' };
     if (p[0] === 'calendar') return { name: 'calendar', month: p[1] || '', key: 'calendar/' + (p[1] || '') };
     if (p[0] === 'teams') return { name: 'teams', key: 'teams' };
+    if (p[0] === 'people') return { name: 'people', team: p[1] || '', key: 'people/' + (p[1] || '') };
     if (p[0] === 'team' && p[1]) return { name: 'team', team: p[1], key: 'team/' + p[1] };
     return { name: 'home', key: 'home' };
   }
   function nav() {
     var r = route(), n = attentionList().length;
-    var on = { home: 'home', goals: 'goals', goal: 'goals', tasks: 'tasks', calendar: 'calendar', teams: 'teams', team: 'teams' }[r.name];
+    var on = { home: 'home', goals: 'goals', goal: 'goals', tasks: 'tasks', calendar: 'calendar', teams: 'teams', team: 'teams', people: 'teams' }[r.name];
     var items = [['home', '#/', 'Overview', 'home'], ['goals', '#/goals', 'Goals', 'goal'], ['tasks', '#/tasks', 'Tasks', 'tasks'], ['calendar', '#/calendar', 'Calendar', 'cal'], ['teams', '#/teams', 'Teams', 'team']];
     $('#nav').innerHTML = items.map(function (it) {
       return '<a href="' + it[1] + '" class="' + (on === it[0] ? 'on' : '') + '"' + (on === it[0] ? ' aria-current="page"' : '') + '>' + icon(it[3]) + it[2] +
@@ -254,7 +255,7 @@ var store = (function () {
     var html;
     try {
       html = r.name === 'goal' ? viewGoal(r) : r.name === 'goals' ? viewGoals(r) : r.name === 'tasks' ? viewTasks(r) :
-        r.name === 'calendar' ? viewCalendar(r) : r.name === 'teams' ? viewTeams() : r.name === 'team' ? viewTeam(r.team) : viewHome();
+        r.name === 'calendar' ? viewCalendar(r) : r.name === 'teams' ? viewTeams() : r.name === 'people' ? viewPeople(r.team) : r.name === 'team' ? viewTeam(r.team) : viewHome();
     } catch (e) { console.error(e); html = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="actions"><a class="btn" href="#/">Go to Overview</a></div></div>'; }
     app.innerHTML = html;
     if (fresh) { app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter'); S.lastRoute = r.key; window.scrollTo(0, 0); }
@@ -580,10 +581,44 @@ var store = (function () {
       return '<a class="card team-card lift" href="#/team/' + encodeURIComponent(tm) + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="font-size:15.5px">' + esc(tm) + '</h3><div class="faces">' + ppl.slice(0, 4).map(function (p) { return avatar(p.person, 26); }).join('') + '</div></div>' +
         '<div class="nums"><span><b class="num">' + open.length + '</b>open</span><span class="' + (att ? 'bad' : '') + '"><b class="num">' + att + '</b>late or blocked</span><span><b class="num">' + (own.length - open.length) + '</b>done</span></div></a>';
     }).join('');
-    var heads = '<section class="card pad section"><div class="sec-head" style="margin-bottom:4px"><h2 class="sec">State heads</h2></div><p class="muted" style="margin:0 0 6px;font-size:13px">When a task is repeated in each state, its state head is filled in as the owner.</p><div class="heads">' +
-      allStates().filter(function (x) { return x !== 'Head office'; }).map(function (x) { var h = stateHead(x); return '<button type="button" class="att" data-act="setHead" data-s="' + esc(x) + '" style="align-items:center"><span class="stag" style="margin:0;min-width:30px;justify-content:center">' + esc(L.stateCode(x)) + '</span><span style="min-width:0;flex:1"><span class="t">' + esc(x) + '</span><span class="w">' + (h ? esc(h.person + (h.team ? ' · ' + h.team : '')) : 'No head saved') + '</span></span>' + icon('edit', 14, ' style="color:var(--muted)"') + '</button>'; }).join('') + '</div></section>';
-    return '<div class="page-head"><div><h1 class="title">Teams</h1><p class="lede">What each team owns across every active goal, and where it is stuck.</p></div></div>' + heads +
+    return '<div class="page-head"><div><h1 class="title">Teams</h1><p class="lede">What each team owns across every active goal, and where it is stuck.</p></div></div>' + teamTabs('work') +
       (names.length ? '<div class="grid2 section stagger" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' + cards + '</div>' : '<div class="card section"><div class="empty"><h3>No teams yet</h3><p>Teams appear as soon as tasks have owners.</p></div></div>');
+  }
+  function teamTabs(on) { return '<nav class="tabs"><a href="#/teams" class="' + (on === 'work' ? 'on' : '') + '">Work by team</a><a href="#/people" class="' + (on === 'people' ? 'on' : '') + '">People<span class="n">' + S.data.people.filter(function (p) { return p.active !== false; }).length + '</span></a></nav>'; }
+  // The team directory: feed in everyone ahead of time so they can be picked from lists
+  function viewPeople(sel) {
+    var teams = teamOrder(), HEADS = 'State heads';
+    sel = sel === HEADS || teams.indexOf(sel) >= 0 ? sel : teams[0];
+    var tabs = '<div class="chips" style="margin-top:20px">' + teams.concat([HEADS]).map(function (tm) {
+      var n = tm === HEADS ? S.data.people.filter(function (p) { return p.state && p.active !== false; }).length : S.data.people.filter(function (p) { return p.team === tm && p.active !== false; }).length;
+      return '<a class="chip' + (tm === sel ? ' on' : '') + '" href="#/people/' + encodeURIComponent(tm) + '">' + esc(tm) + ' <span class="n num">' + n + '</span></a>'; }).join('') + '</div>';
+    var body;
+    if (sel === HEADS) {
+      body = '<section class="card pad section"><p class="muted" style="margin:0 0 6px;font-size:13px">When a task is repeated in each state, the state head is suggested as the owner. You can still pick anyone.</p><div class="heads">' +
+        allStates().filter(function (x) { return x !== 'Head office'; }).map(function (x) { var h = stateHead(x); return '<button type="button" class="att" data-act="setHead" data-s="' + esc(x) + '" style="align-items:center"><span class="stag" style="margin:0;min-width:30px;justify-content:center">' + esc(L.stateCode(x)) + '</span><span style="min-width:0;flex:1"><span class="t">' + esc(x) + '</span><span class="w">' + (h ? esc(h.person + (h.team ? ' · ' + h.team : '')) : 'No head saved') + '</span></span>' + icon('edit', 14, ' style="color:var(--muted)"') + '</button>'; }).join('') + '</div></section>';
+    } else {
+      var ppl = S.data.people.filter(function (p) { return p.team === sel; }).sort(function (a, b) { return (a.active === false) - (b.active === false) || (a.person < b.person ? -1 : 1); });
+      body = '<div class="card section" style="overflow:hidden">' + (ppl.length ? ppl.map(function (p) {
+        return '<button type="button" class="prow' + (p.active === false ? ' off' : '') + '" data-act="editPerson" data-p="' + esc(p.person) + '">' + avatar(p.person, 32) + '<span class="pn"><b>' + esc(p.person) + '</b><span class="muted">' + esc(p.role || '') + '</span></span>' +
+          '<span class="ps">' + (p.state ? '<span class="tag accent">Head of ' + esc(p.state) + '</span>' : '') + L.list(p.states).filter(function (x) { return x !== p.state; }).map(stateTag).join('') + (p.active === false ? '<span class="tag">Inactive</span>' : '') + '</span>' + icon('edit', 14, ' style="color:var(--muted)"') + '</button>';
+      }).join('') : '<div class="empty-mini" style="padding:22px 18px">No one in ' + esc(sel) + ' yet. Add the team so they show up when you pick owners.</div>') + '</div>';
+    }
+    return '<div class="page-head"><div><h1 class="title">Teams</h1><p class="lede">Add everyone ahead of time, so picking an owner is one click.</p></div>' +
+      (sel === HEADS ? '' : '<div class="actions"><button class="btn primary" type="button" data-act="addPerson" data-team="' + esc(sel) + '">' + icon('plus', 16) + 'Add to ' + esc(sel) + '</button></div>') + '</div>' + teamTabs('people') + tabs + body;
+  }
+  function personForm(p, team) {
+    openDialog({ title: p ? 'Edit ' + p.person : 'Add a person', intro: p ? '' : 'They will show up in every owner and approver list.',
+      body: '<div class="row2">' + F('Name', inText('pname', p ? p.person : '', 'e.g. Manoj Tiwari')) + F('Team', inSelect('pteam', teamOrder(), p ? p.team : team, 'Pick a team')) + '</div>' +
+        F('Role', inText('prole', p ? p.role : '', 'e.g. Maintenance Engineer'), 'optional') +
+        F('Works in', statePicker('pstates', allStates(), p ? L.list(p.states) : []), 'optional, puts them at the top of the list for these states') +
+        F('State head of', inSelect('phead', allStates().filter(function (x) { return x !== 'Head office'; }), p ? p.state || '' : '', 'Not a state head')) +
+        (p ? '<label class="check"><input type="checkbox" name="pactive"' + (p.active !== false ? ' checked' : '') + '><span><b>Active</b><small>Untick when someone leaves. Their past work stays on record.</small></span></label>' : ''),
+      ok: p ? 'Save' : 'Add person',
+      onSubmit: function () {
+        var d = { original: p ? p.person : '', person: v('pname'), team: v('pteam'), role: v('prole'), states: checked('pstates'), headOf: v('phead') };
+        if (p) d.active = !!v('pactive');
+        return save('savePerson', d).then(function (n) { if (!p && d.team !== team) location.hash = '#/people/' + encodeURIComponent(d.team); return p ? 'Saved' : n + ' added to ' + d.team; });
+      } });
   }
   function viewTeam(tm) {
     var act = activeIds();
@@ -677,8 +712,25 @@ var store = (function () {
   function knownPerson(n) { return !n || S.data.people.some(function (p) { return p.person === n; }); }
   function ownerBlock(label, value, ph, nameAttr, teamAttr) {
     nameAttr = nameAttr || 'owner'; teamAttr = teamAttr || 'ownerTeam';
-    return '<div class="owner-block" style="display:flex;flex-direction:column;gap:8px">' + F(label, '<input type="text" name="' + nameAttr + '" list="dl-people" autocomplete="off" value="' + esc(value || '') + '" placeholder="' + esc(ph || 'Type a name') + '" data-owner>') +
+    return '<div class="owner-block" style="display:flex;flex-direction:column;gap:8px">' + F(label, pick(nameAttr, value, { label: label })) +
       '<label class="f new-team" style="display:none"><span class="fl">Their team <span class="hint">new here, so we will save them</span></span>' + inSelect(teamAttr, settings().teams, '', 'Pick a team') + '</label></div>';
+  }
+  // Pick a person from the team directory, grouped by team (people in the state first), or type someone new
+  function pick(name, value, o) {
+    o = o || {};
+    var ppl = S.data.people.filter(function (p) { return p.active !== false; });
+    var known = ppl.some(function (p) { return p.person === value; }), isNew = !!value && !known;
+    var opt = function (p) { return '<option value="' + esc(p.person) + '"' + (p.person === value ? ' selected' : '') + '>' + esc(p.person + (p.role ? ' · ' + p.role : '')) + '</option>'; };
+    var groups = '';
+    if (o.state) { var inSt = ppl.filter(function (p) { return p.state === o.state || L.list(p.states).indexOf(o.state) >= 0; }).sort(function (a, b) { return (a.state === o.state ? 0 : 1) - (b.state === o.state ? 0 : 1); }); if (inSt.length) groups += '<optgroup label="Work in ' + esc(o.state) + '">' + inSt.map(opt).join('') + '</optgroup>'; }
+    teamOrder().forEach(function (tm) { var l = ppl.filter(function (p) { return p.team === tm; }); if (l.length) groups += '<optgroup label="' + esc(tm) + '">' + l.map(opt).join('') + '</optgroup>'; });
+    return '<select class="pp" data-pp aria-label="' + esc(o.label || 'Person') + '"><option value="">' + esc(o.blank || 'Pick a person') + '</option>' + groups + '<option value="__new"' + (isNew ? ' selected' : '') + '>+ Someone new…</option></select>' +
+      '<input type="text" name="' + name + '" value="' + esc(value || '') + '" placeholder="Their name" autocomplete="off" data-owner' + (isNew ? '' : ' style="display:none"') + '>';
+  }
+  function teamOrder() {
+    var pref = ['Head office', 'Business Head', 'Finance', 'HR', 'Maintenance', 'Operations', 'Compliance', 'Tech', 'Marketing', 'Strategy'];
+    var all = uniq(settings().teams.concat(S.data.people.map(function (p) { return p.team; })));
+    return pref.filter(function (x) { return all.indexOf(x) >= 0; }).concat(all.filter(function (x) { return pref.indexOf(x) < 0; }));
   }
   function watchOwners() { $$('[data-owner]', form).forEach(function (inp) { var box = inp.closest('.owner-block, .cell'); var t = box && box.querySelector('.new-team'); if (t) t.style.display = knownPerson(inp.value.trim()) ? 'none' : ''; }); }
   function statePicker(name, opts, selected) {
@@ -718,7 +770,7 @@ var store = (function () {
       '<button type="button" class="link" style="align-self:flex-start" data-act="wizAddTk">+ Add another task</button></div><div class="warns"></div>';
     function msRow(t, d) { return '<div class="reprow ms2"><div class="cell">' + inText('msTitle', t, 'e.g. Equipment ordered') + '</div><div class="cell">' + inDate('msDue', d) + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
     function msOptions() { return $$('#msRows .reprow', form).map(function (r, i) { var t = r.querySelector('[name=msTitle]').value.trim(); return t ? [String(i), t] : null; }).filter(Boolean); }
-    function tkRow() { return '<div class="reprow tk4"><div class="cell">' + inText('tkTitle', '', 'e.g. Get vendor quotes') + '</div><div class="cell">' + '<input type="text" name="tkOwner" list="dl-people" autocomplete="off" placeholder="' + (checked('states').length > 1 ? 'State heads' : 'Owner') + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('tkTeam', settings().teams, '', 'Their team') + '</label></div><div class="cell">' + inDate('tkDue', '') + '</div><div class="cell">' + inSelect('tkMs', msOptions(), '', 'None') + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
+    function tkRow() { return '<div class="reprow tk4"><div class="cell">' + inText('tkTitle', '', 'e.g. Get vendor quotes') + '</div><div class="cell">' + '' + pick('tkOwner', '', { blank: checked('states').length > 1 ? 'Each state\'s head' : 'Owner', label: 'Owner' }) + '<label class="f new-team" style="display:none;margin-top:6px">' + inSelect('tkTeam', settings().teams, '', 'Their team') + '</label></div><div class="cell">' + inDate('tkDue', '') + '</div><div class="cell">' + inSelect('tkMs', msOptions(), '', 'None') + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
     wiz = { addMs: function () { var target = v('target'); $('#msRows', form).insertAdjacentHTML('beforeend', msRow('', '')); }, addTk: function () { $('#tkRows', form).insertAdjacentHTML('beforeend', tkRow()); } };
     function go(n) {
       step = n;
@@ -869,8 +921,8 @@ var store = (function () {
         (how === 'repeat' ? '<div class="reprow ps3 rephead"><span>State</span><span>Owner</span><span>Due</span></div><div id="psRows" style="display:flex;flex-direction:column;gap:8px">' + ss.map(function (x) {
           var c = cur[x] || {};
           var hd = stateHead(x), ov = c.o !== undefined ? c.o : hd ? hd.person : '';
-          return '<div class="reprow ps3" data-state="' + esc(x) + '"><span class="psl">' + esc(x) + (hd ? '<small>Head: ' + esc(hd.person) + '</small>' : '') + '</span><div class="cell"><input type="text" name="psOwner" list="dl-people" autocomplete="off" placeholder="' + (hd ? 'Owner' : 'No state head yet: type a name') + '" value="' + esc(ov) + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('psTeam', settings().teams, c.tm || '', 'Their team') + '</label></div><div class="cell"><input type="date" name="psDue" value="' + esc(c.d || '') + '"></div></div>';
-        }).join('') + '</div><p class="muted" style="margin:0;font-size:12.5px">Each state\'s head is filled in as the owner. Change any of them here. A blank date uses the due date above. Set state heads on the Teams page.</p>' : '');
+          return '<div class="reprow ps3" data-state="' + esc(x) + '"><span class="psl">' + esc(x) + (hd ? '<small>Head: ' + esc(hd.person) + '</small>' : '') + '</span><div class="cell">' + pick('psOwner', ov, { state: x, label: x + ' owner' }) + '<label class="f new-team" style="display:none;margin-top:6px">' + inSelect('psTeam', settings().teams, c.tm || '', 'Their team') + '</label></div><div class="cell"><input type="date" name="psDue" value="' + esc(c.d || '') + '"></div></div>';
+        }).join('') + '</div><p class="muted" style="margin:0;font-size:12.5px">Each state\'s head is suggested. Pick anyone from the list for any state, or add someone new. A blank date uses the due date above. Set state heads on the Teams page.</p>' : '');
       var ob = $('.owner-block', form); if (ob) ob.style.visibility = how === 'repeat' && ss.length > 1 ? 'hidden' : '';
       watchOwners();
     }
@@ -974,7 +1026,7 @@ var store = (function () {
       '<div id="chainGoal">' + (gid ? goalBits(gid) : '') + '</div>' +
       '<div class="f"><span class="fl">Who approves, in this order <span class="hint">untick any step that is not needed</span></span><div class="chain">' + steps.map(function (lab, i) {
         return '<div class="chain-step" data-label="' + esc(lab) + '"><label class="inc"><input type="checkbox" name="inc" checked><span class="n">' + (i + 1) + '</span><b>' + esc(lab) + '</b></label>' +
-          '<div class="cell"><input type="text" name="cOwner" list="dl-people" autocomplete="off" placeholder="Approver" value="' + esc(firstOf(lab)) + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('cTeam', settings().teams, settings().teams.indexOf(lab) >= 0 ? lab : '', 'Their team') + '</label></div>' +
+          '<div class="cell">' + pick('cOwner', firstOf(lab), { blank: 'Approver', label: lab + ' approver' }) + '<label class="f new-team" style="display:none;margin-top:6px">' + inSelect('cTeam', settings().teams, settings().teams.indexOf(lab) >= 0 ? lab : '', 'Their team') + '</label></div>' +
           '<div class="cell"><input type="date" name="cDue" aria-label="' + esc(lab) + ' approval due"></div></div>';
       }).join('') + '</div></div><div class="warns"></div>';
     var lastGoal = gid;
@@ -1048,6 +1100,8 @@ var store = (function () {
     newChain: function () { chainForm({ goal: currentGoal() }); },
     addChain: function (b) { chainForm({ goal: b.dataset.goal, milestone: b.dataset.ms || '' }); },
     unblock: function (b) { unblockForm(M.t[b.dataset.id]); },
+    addPerson: function (b) { personForm(null, b.dataset.team); },
+    editPerson: function (b) { personForm(S.data.people.filter(function (p) { return p.person === b.dataset.p; })[0]); },
     setHead: function (b) {
       var st = b.dataset.s, h = stateHead(st);
       openDialog({ title: st + ' state head', intro: 'Filled in as the owner when a task is repeated in each state. You can still change it on any task.',
@@ -1107,6 +1161,13 @@ var store = (function () {
     if (p) { e.preventDefault(); openPanel(p.dataset.panel); return; }
     if (t.closest && t.closest('[data-close]')) closePanel();
   });
+  // person picker: copy the choice into its name box, or open the box for someone new (runs before the form's own handlers)
+  document.addEventListener('change', function (e) {
+    var sl = e.target; if (!sl.matches || !sl.matches('[data-pp]')) return;
+    var inp = sl.nextElementSibling;
+    if (sl.value === '__new') { inp.style.display = ''; inp.value = ''; setTimeout(function () { inp.focus(); }, 0); }
+    else { inp.style.display = 'none'; inp.value = sl.value; }
+  }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { if (menuEl) { var b = menuBtn; closeMenu(); if (b) b.focus(); } else if (S.panel && !dlg.open && !$('#unlock').open) closePanel(); }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('trow')) { e.preventDefault(); openPanel(e.target.dataset.panel); }
