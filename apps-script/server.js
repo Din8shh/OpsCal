@@ -10,7 +10,7 @@ var EDIT_PASSCODE = 'change-me-edit';  // only the strategy team: asked the firs
 
 var DEFAULT_AREAS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'];
 var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'];
-var DEFAULT_STATES = ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'];
+var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
 var DEFAULT_CHAIN = ['Head office', 'Business Head', 'Finance'];
 
 // Columns of each tab. "auto" columns are worked out by the tracker and rewritten on every change and every morning.
@@ -34,7 +34,7 @@ var TABLES = {
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
            auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
-  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active'], keys: ['team', 'person', 'role', 'active'], dates: [] }
+  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active', 'State head of'], keys: ['team', 'person', 'role', 'active', 'state'], dates: [] }
 };
 var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
 var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];

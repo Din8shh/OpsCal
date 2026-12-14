@@ -441,3 +441,5 @@ dialog form{display:flex;flex-direction:column;max-height:90vh}
 }
 #stBox,#repBox,#stTargets,#chainGoal{display:flex;flex-direction:column;gap:14px}
 #stBox:empty,#repBox:empty,#stTargets:empty,#chainGoal:empty{display:none}
+.psl small{display:block;font-size:11.5px;font-weight:500;color:var(--muted)}
+.heads{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));column-gap:16px}

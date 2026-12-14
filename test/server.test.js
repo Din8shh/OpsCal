@@ -66,7 +66,7 @@ assert.strictEqual(get('see-goals').ok, true);
 assert.strictEqual(get('see-goals').data.settings.areas.length, 7);
 assert.deepStrictEqual(get('see-goals').data.settings.approvalChain, ['Head office', 'Business Head', 'Finance']);
 assert.deepStrictEqual(get('see-goals').data.settings.escalateDays, [1, 3]);
-assert.strictEqual(get('see-goals').data.settings.states.length, 10);
+assert.strictEqual(get('see-goals').data.settings.states.length, 11); assert.ok(get('see-goals').data.settings.states.includes('Andhra Pradesh'));
 assert.strictEqual(post('checkPasscode', {}, 'bad').error, 'wrong-passcode');
 assert.strictEqual(post('checkPasscode', {}).ok, true);
 
@@ -156,6 +156,15 @@ c = computed(r); const wg = c.goals.find(g => g.id === W);
 assert.strictEqual(wg.byState.Haryana.target, '2027-05-31'); assert.strictEqual(wg.byState.Haryana.total, 2); assert.strictEqual(wg.byState.Punjab.total, 2);
 // Goal states auto columns
 const gsH = sheets['Goal states'].data[0]; assert.ok(sheets['Goal states'].data.slice(1).every(x => x[gsH.indexOf('Health')]));
+
+// the owner typed for a state with no head is remembered as its head
+assert.strictEqual(r.data.people.find(x => x.person === 'Ravi K.').state, 'Punjab');
+r = post('setStateHead', { state: 'Haryana', person: 'Manoj T.', team: 'Operations' }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.people.find(x => x.person === 'Manoj T.').state, 'Haryana');
+assert.strictEqual(sheets['Teams & People'].data.find(x => x[1] === 'Manoj T.')[sheets['Teams & People'].data[0].indexOf('State head of')], 'Haryana');
+r = post('setStateHead', { state: 'Haryana', person: 'Sunil P.' }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.people.find(x => x.person === 'Manoj T.').state, '', 'one head per state');
+assert.match(post('setStateHead', { state: 'Goa', person: 'X' }).error, /not on the list/);
 
 // ---- Approval chain: request -> Head office -> Business Head -> Finance (Business Head left out)
 r = post('addTask', { goal: W, title: 'Prepare the lease proposal', owner: 'Ravi K.', due: '2027-03-22' }); const reqId = r.result;

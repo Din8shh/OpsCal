@@ -14,7 +14,7 @@ var SAMPLE_DATA = (function () {
   function U(id, at, who, goal, item, text) { return { id: id, at: at, who: who, goal: goal, item: item, text: text }; }
   return {
     settings: { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3],
-      states: ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'],
+      states: ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'],
       approvalChain: ['Head office', 'Business Head', 'Finance'],
       areas: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'],
       teams: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'] },
@@ -29,8 +29,12 @@ var SAMPLE_DATA = (function () {
       { team: 'Business Head', person: 'Arjun M.', role: 'Business Head', active: true },
       { team: 'Strategy', person: 'Dinesh Y.', role: 'Strategy', active: true },
       { team: 'Head office', person: 'Rohit V.', role: 'Head office controller', active: true },
-      { team: 'Operations', person: 'Farhan A.', role: 'Plant Manager, Rajasthan', active: true },
-      { team: 'Operations', person: 'Jignesh P.', role: 'Plant Manager, Gujarat', active: true }
+      { team: 'Operations', person: 'Farhan A.', role: 'State head', active: true, state: 'Rajasthan' },
+      { team: 'Operations', person: 'Jignesh P.', role: 'State head', active: true, state: 'Gujarat' },
+      { team: 'Operations', person: 'Vikram S.', role: 'State head', active: true, state: 'Madhya Pradesh' },
+      { team: 'Operations', person: 'Harpreet K.', role: 'State head', active: true, state: 'Punjab' },
+      { team: 'Operations', person: 'Manoj T.', role: 'State head', active: true, state: 'Haryana' },
+      { team: 'Operations', person: 'Srinivas R.', role: 'State head', active: true, state: 'Telangana' }
     ],
     goals: [
       { id: 'G-01', title: 'Move payroll to the new HR system', doneMeans: 'April payroll runs fully on the new system', target: '2027-04-01', owner: 'Kiran D.', area: 'Tech', priority: 'High', state: 'Active', states: ['Head office'] },
@@ -99,7 +103,7 @@ var SAMPLE_DATA = (function () {
       T('T-0025', 'G-03', 'M-009', 'Backup power and pump check', 'Sunil P.', ['T-0021'], '2027-05-20', '2027-06-15', 'Not started'),
       T('T-0026', 'G-03', 'M-009', 'Final monsoon readiness check', 'Ravi K.', ['T-0024', 'T-0025'], '2027-06-16', '2027-06-25', 'Not started'),
       // repeated in each state: one linked copy per plant
-      T('T-0027', 'G-03', 'M-008', 'Clear the plant storm drains', 'Ravi K.', ['T-0022'], '2027-04-20', '2027-05-20', 'Not started', { states: ['Madhya Pradesh'], group: 'R-001' }),
+      T('T-0027', 'G-03', 'M-008', 'Clear the plant storm drains', 'Vikram S.', ['T-0022'], '2027-04-20', '2027-05-20', 'Not started', { states: ['Madhya Pradesh'], group: 'R-001' }),
       T('T-0028', 'G-03', 'M-008', 'Clear the plant storm drains', 'Farhan A.', ['T-0022'], '2027-04-20', '2027-05-10', 'Not started', { states: ['Rajasthan'], group: 'R-001' }),
       T('T-0029', 'G-03', 'M-008', 'Clear the plant storm drains', 'Jignesh P.', [], '2027-03-01', '2027-03-15', 'Done', { states: ['Gujarat'], group: 'R-001', doneOn: '2027-03-12' }),
       // G-04 ISO 9001

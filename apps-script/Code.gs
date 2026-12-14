@@ -11,7 +11,7 @@ var EDIT_PASSCODE = 'change-me-edit';  // only the strategy team: asked the firs
 
 var DEFAULT_AREAS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'];
 var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'];
-var DEFAULT_STATES = ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'];
+var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
 var DEFAULT_CHAIN = ['Head office', 'Business Head', 'Finance'];
 
 // Columns of each tab. "auto" columns are worked out by the tracker and rewritten on every change and every morning.
@@ -35,7 +35,7 @@ var TABLES = {
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
            auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
-  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active'], keys: ['team', 'person', 'role', 'active'], dates: [] }
+  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active', 'State head of'], keys: ['team', 'person', 'role', 'active', 'state'], dates: [] }
 };
 var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
 var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];
@@ -239,8 +239,8 @@ var GoalLogic = (function () {
   function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
   function list(v) { return (Array.isArray(v) ? v : String(v || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean); }
 
-  var DEFAULT_STATES = ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'];
-  var STATE_CODES = { 'Haryana': 'HR', 'Uttar Pradesh': 'UP', 'Punjab': 'PB', 'Madhya Pradesh': 'MP', 'Rajasthan': 'RJ', 'Telangana': 'TG', 'Gujarat': 'GJ', 'Maharashtra': 'MH', 'Karnataka': 'KA', 'Head office': 'HO' };
+  var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
+  var STATE_CODES = { 'Andhra Pradesh': 'AP', 'Haryana': 'HR', 'Uttar Pradesh': 'UP', 'Punjab': 'PB', 'Madhya Pradesh': 'MP', 'Rajasthan': 'RJ', 'Telangana': 'TG', 'Gujarat': 'GJ', 'Maharashtra': 'MH', 'Karnataka': 'KA', 'Head office': 'HO' };
   function stateCode(s) { return STATE_CODES[s] || String(s || '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').toUpperCase().slice(0, 3); }
   function yes(v) { return v === true || /^(yes|true|1)$/i.test(String(v || '').trim()); }
   var HEALTH_RANK = { 'Off track': 0, 'At risk': 1, 'On track': 2 };
@@ -466,6 +466,7 @@ var GoalActions = (function () {
   }
   function find(rows, id, what) { var r = rows.filter(function (x) { return x.id === id; })[0]; if (!r) fail('That ' + what + ' no longer exists. Refresh to see the latest.'); return r; }
   function teamOf(db, name) { var p = db.people.filter(function (x) { return x.person === name; })[0]; return p ? p.team : ''; }
+  function headOf(db, state) { return db.people.filter(function (x) { return x.state === state && x.active !== false; })[0]; }
   function person(db, name, team) {
     name = str(name); if (!name) return '';
     if (teamOf(db, name)) return teamOf(db, name);
@@ -626,6 +627,8 @@ var GoalActions = (function () {
           if (p.start !== undefined) one.start = p.start;
           var id = A.addTask(db, one, ctx, true);
           find(db.tasks, id, 'task').group = grp; ids.push(id);
+          var who = db.people.filter(function (x) { return x.person === find(db.tasks, id, 'task').owner; })[0];
+          if (who && !who.state && !headOf(db, one.states[0]) && one.states[0] !== 'Head office') who.state = one.states[0];
         });
         if (!quiet) log(db, ctx, g.id, ids[0], 'Added "' + str(d.title) + '" for ' + d.perState.map(function (p) { return p.state; }).join(', '));
         return ids[0];
@@ -707,6 +710,15 @@ var GoalActions = (function () {
       find(db.goals, goal, 'goal');
       log(db, ctx, goal, d.item || goal, text);
       return 'ok';
+    },
+    // Each state has its own head; they are filled in as owners when a task is repeated in each state
+    setStateHead: function (db, d, ctx) {
+      var st = need(d.state, 'Pick a state.');
+      if (allStates(db).indexOf(st) < 0) fail(st + ' is not on the list of states.');
+      var name = str(d.person);
+      db.people.forEach(function (x) { if (x.state === st) x.state = ''; });
+      if (name) { person(db, name, d.team); db.people.filter(function (x) { return x.person === name; })[0].state = st; }
+      return st;
     },
     addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; }
   };

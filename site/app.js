@@ -22,7 +22,7 @@ var store = (function () {
     base: null, data: null, today: '', passcode: store.get(LS.pass) || '', who: store.get(LS.who) || '',
     panel: '', lastRoute: '', saving: 0, loadedAt: null,
     tf: { quick: 'open', goal: '', team: '', person: '', q: '' }, gf: { area: '' },
-    stateF: '', goalState: {}, presenting: sess('gt.presenting') === '1'
+    stateF: '', goalState: {}, presenting: sess('gt.showConf') !== '1' // confidential goals stay hidden unless someone asks to see them
   };
   function sess(k, v) { try { if (v === undefined) return window.sessionStorage.getItem(k); if (v === null) window.sessionStorage.removeItem(k); else window.sessionStorage.setItem(k, v); } catch (e) {} return null; }
   var M = {}; // lookups: tasks, goals, milestones by id
@@ -70,6 +70,7 @@ var store = (function () {
     var list = allStates().filter(function (x) { return used.indexOf(x) >= 0; });
     return '<select class="select" data-filter="stateF" aria-label="State"><option value="">All states</option>' + list.map(function (x) { return '<option' + (S.stateF === x ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>';
   }
+  function stateHead(st) { return S.data.people.filter(function (p) { return p.state === st && p.active !== false; })[0]; }
   function lockTag(g) { return g.confidential ? '<span class="tag lock" title="Confidential: hidden from people who only have the view code, and while presenting">' + icon('lock', 12) + 'Confidential</span>' : ''; }
   function settings() {
     var st = S.data.settings || {};
@@ -224,7 +225,8 @@ var store = (function () {
     var f = $('#sideFoot'); if (!S.data) { f.innerHTML = ''; return; }
     var state = S.saving ? '<span class="save-state busy"><span class="dot"></span>Saving to the Sheet…</span>' : DEMO ? '<span class="save-state"><span class="dot" style="background:var(--amber)"></span>Sample data</span>' : '<span class="save-state"><span class="dot"></span>All changes saved</span>';
     var anyConf = (S.base.goals || []).some(function (g) { return L.yes(g.confidential); });
-    var sw = anyConf ? '<button type="button" class="switch' + (S.presenting ? ' on' : '') + '" role="switch" aria-checked="' + S.presenting + '" data-act="present" title="Hide confidential goals on this screen, for calls and screen sharing"><span class="knob"></span>Presenting</button>' : '';
+    var nConf = (S.base.goals || []).filter(function (g) { return L.yes(g.confidential); }).length;
+    var sw = nConf ? '<button type="button" class="switch' + (!S.presenting ? ' on' : '') + '" role="switch" aria-checked="' + !S.presenting + '" data-act="present" title="Confidential goals are hidden unless you turn this on. It turns off again when you close the tab."><span class="knob"></span>' + (S.presenting ? 'Show ' + plural(nConf, 'confidential goal') : 'Showing confidential goals') + '</button>' : '';
     f.innerHTML = sw + state + '<span>FY 2027-28 · As of ' + esc(fmtS(S.today)) + '</span>' +
       (DEMO ? '<button type="button" data-act="resetDemo">Reset the sample data</button>' : '<button type="button" data-act="reload">Refresh now</button>') +
       (!DEMO && S.passcode ? '<button type="button" data-act="lock">Lock editing on this device</button>' : '');
@@ -578,7 +580,9 @@ var store = (function () {
       return '<a class="card team-card lift" href="#/team/' + encodeURIComponent(tm) + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="font-size:15.5px">' + esc(tm) + '</h3><div class="faces">' + ppl.slice(0, 4).map(function (p) { return avatar(p.person, 26); }).join('') + '</div></div>' +
         '<div class="nums"><span><b class="num">' + open.length + '</b>open</span><span class="' + (att ? 'bad' : '') + '"><b class="num">' + att + '</b>late or blocked</span><span><b class="num">' + (own.length - open.length) + '</b>done</span></div></a>';
     }).join('');
-    return '<div class="page-head"><div><h1 class="title">Teams</h1><p class="lede">What each team owns across every active goal, and where it is stuck.</p></div></div>' +
+    var heads = '<section class="card pad section"><div class="sec-head" style="margin-bottom:4px"><h2 class="sec">State heads</h2></div><p class="muted" style="margin:0 0 6px;font-size:13px">When a task is repeated in each state, its state head is filled in as the owner.</p><div class="heads">' +
+      allStates().filter(function (x) { return x !== 'Head office'; }).map(function (x) { var h = stateHead(x); return '<button type="button" class="att" data-act="setHead" data-s="' + esc(x) + '" style="align-items:center"><span class="stag" style="margin:0;min-width:30px;justify-content:center">' + esc(L.stateCode(x)) + '</span><span style="min-width:0;flex:1"><span class="t">' + esc(x) + '</span><span class="w">' + (h ? esc(h.person + (h.team ? ' · ' + h.team : '')) : 'No head saved') + '</span></span>' + icon('edit', 14, ' style="color:var(--muted)"') + '</button>'; }).join('') + '</div></section>';
+    return '<div class="page-head"><div><h1 class="title">Teams</h1><p class="lede">What each team owns across every active goal, and where it is stuck.</p></div></div>' + heads +
       (names.length ? '<div class="grid2 section stagger" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' + cards + '</div>' : '<div class="card section"><div class="empty"><h3>No teams yet</h3><p>Teams appear as soon as tasks have owners.</p></div></div>');
   }
   function viewTeam(tm) {
@@ -683,7 +687,7 @@ var store = (function () {
   // Goal states and their own target dates
   function goalStatesBlock(g) {
     return F('States', statePicker('states', allStates(), g ? g.states : []), 'every state this goal covers') + '<div id="stTargets"></div>' +
-      '<label class="check"><input type="checkbox" name="confidential"' + (g && g.confidential ? ' checked' : '') + '><span><b>Keep this goal confidential</b><small>Only people with the edit passcode see it. It is also hidden while you are presenting.</small></span></label>';
+      '<label class="check"><input type="checkbox" name="confidential"' + (g && g.confidential ? ' checked' : '') + '><span><b>Keep this goal confidential</b><small>Only people with the edit passcode see it. Even then it stays hidden until someone turns on "Show confidential goals", so it never appears by accident on a call.</small></span></label>';
   }
   var stKey = null;
   function syncStateTargets(g) {
@@ -746,7 +750,9 @@ var store = (function () {
         states: checked('states'), stateTargets: readStateTargets(), confidential: !!v('confidential') };
     }
     function create(skipMs) {
-      return save('addGoal', payload(skipMs)).then(function (id) { location.hash = '#/goal/' + id; return 'Goal created. Keep planning from here.'; });
+      var pl = payload(skipMs);
+      if (pl.confidential && S.presenting) { S.presenting = false; sess('gt.showConf', '1'); } // you are working on it, so show it until the tab closes
+      return save('addGoal', pl).then(function (id) { location.hash = '#/goal/' + id; return 'Goal created. Keep planning from here.'; });
     }
     stKey = null;
     openDialog({ title: 'Create a goal', intro: 'Start with the outcome and the date. You will plan backwards from there.', stepper: stepper(), body: body, ok: 'Next: milestones',
@@ -842,7 +848,7 @@ var store = (function () {
     var repKey = null;
     function syncRepeat() {
       var box = $('#repBox', form); if (!box) return;
-      var ss = checked('states'), how = v('how') || 'once', key = ss.join('|') + '/' + how; if (key === repKey) return; repKey = key;
+      var ss = checked('states'), how = v('how') || 'repeat', key = ss.join('|') + '/' + how; if (key === repKey) return; repKey = key;
       var cur = {}; $$('#psRows .reprow', form).forEach(function (r) { cur[r.dataset.state] = { o: r.querySelector('[name=psOwner]').value, tm: r.querySelector('[name=psTeam]').value, d: r.querySelector('[name=psDue]').value }; });
       if (ss.length < 2) { box.innerHTML = ''; return; }
       box.innerHTML = '<div class="f"><span class="fl">For ' + word(ss.length, true) + ' states, is this</span><div class="howseg">' +
@@ -850,8 +856,9 @@ var store = (function () {
         '<label><input type="radio" name="how" value="repeat"' + (how === 'repeat' ? ' checked' : '') + '><span><b>Repeated in each state</b><small>A linked copy per state, each with its own owner, date and status.</small></span></label></div></div>' +
         (how === 'repeat' ? '<div class="reprow ps3 rephead"><span>State</span><span>Owner</span><span>Due</span></div><div id="psRows" style="display:flex;flex-direction:column;gap:8px">' + ss.map(function (x) {
           var c = cur[x] || {};
-          return '<div class="reprow ps3" data-state="' + esc(x) + '"><span class="psl">' + esc(x) + '</span><div class="cell"><input type="text" name="psOwner" list="dl-people" autocomplete="off" placeholder="Same as above" value="' + esc(c.o || '') + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('psTeam', settings().teams, c.tm || '', 'Their team') + '</label></div><div class="cell"><input type="date" name="psDue" value="' + esc(c.d || '') + '"></div></div>';
-        }).join('') + '</div><p class="muted" style="margin:0;font-size:12.5px">Leave a row blank to use the owner and due date above.</p>' : '');
+          var hd = stateHead(x), ov = c.o !== undefined ? c.o : hd ? hd.person : '';
+          return '<div class="reprow ps3" data-state="' + esc(x) + '"><span class="psl">' + esc(x) + (hd ? '<small>Head: ' + esc(hd.person) + '</small>' : '') + '</span><div class="cell"><input type="text" name="psOwner" list="dl-people" autocomplete="off" placeholder="' + (hd ? 'Same as above' : 'No state head saved yet') + '" value="' + esc(ov) + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('psTeam', settings().teams, c.tm || '', 'Their team') + '</label></div><div class="cell"><input type="date" name="psDue" value="' + esc(c.d || '') + '"></div></div>';
+        }).join('') + '</div><p class="muted" style="margin:0;font-size:12.5px">Each state\'s head is filled in. Change any of them, or leave a row blank to use the owner and due date above. Set state heads on the Teams page.</p>' : '');
       watchOwners();
     }
     function msSelect(g, val) { return inSelect('milestone', msOf(g).map(function (m) { return [m.id, m.title + ' · ' + fmtS(m.due)]; }), val, 'Not in a milestone'); }
@@ -1028,12 +1035,19 @@ var store = (function () {
     newChain: function () { chainForm({ goal: currentGoal() }); },
     addChain: function (b) { chainForm({ goal: b.dataset.goal, milestone: b.dataset.ms || '' }); },
     unblock: function (b) { unblockForm(M.t[b.dataset.id]); },
+    setHead: function (b) {
+      var st = b.dataset.s, h = stateHead(st);
+      openDialog({ title: st + ' state head', intro: 'Filled in as the owner when a task is repeated in each state. You can still change it on any task.',
+        body: peopleList('dl-people') + ownerBlock('State head', h ? h.person : '', 'Type a name') + '<div class="warns"></div>', ok: 'Save',
+        onInput: function () { watchOwners(); },
+        onSubmit: function () { return save('setStateHead', { state: st, person: v('owner'), team: v('ownerTeam') }).then(function () { return v('owner') ? v('owner') + ' is the ' + st + ' state head' : 'State head removed'; }); } });
+    },
     goalState: function (b) { S.goalState[b.dataset.goal] = b.dataset.s; render(); },
     present: function () {
-      S.presenting = !S.presenting; sess('gt.presenting', S.presenting ? '1' : null);
+      S.presenting = !S.presenting; sess('gt.showConf', S.presenting ? null : '1');
       recompute(); if (S.panel && !M.t[S.panel]) closePanel();
       if (S.presenting && route().name === 'goal' && !M.g[route().id]) location.hash = '#/';
-      refresh(); toast(S.presenting ? 'Presenting. Confidential goals are hidden on this screen.' : 'Confidential goals are showing again.');
+      refresh(); toast(S.presenting ? 'Confidential goals are hidden again.' : 'Showing confidential goals until you close this tab. Turn it off before sharing your screen.');
     },
     addTask: function (b) { taskForm({ goal: b.dataset.goal || currentGoal(), milestone: b.dataset.ms || '', type: b.dataset.type || 'Task' }); },
     addMs: function (b) { msForm({ goal: b.dataset.goal }); },

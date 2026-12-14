@@ -23,6 +23,7 @@ var GoalActions = (function () {
   }
   function find(rows, id, what) { var r = rows.filter(function (x) { return x.id === id; })[0]; if (!r) fail('That ' + what + ' no longer exists. Refresh to see the latest.'); return r; }
   function teamOf(db, name) { var p = db.people.filter(function (x) { return x.person === name; })[0]; return p ? p.team : ''; }
+  function headOf(db, state) { return db.people.filter(function (x) { return x.state === state && x.active !== false; })[0]; }
   function person(db, name, team) {
     name = str(name); if (!name) return '';
     if (teamOf(db, name)) return teamOf(db, name);
@@ -183,6 +184,8 @@ var GoalActions = (function () {
           if (p.start !== undefined) one.start = p.start;
           var id = A.addTask(db, one, ctx, true);
           find(db.tasks, id, 'task').group = grp; ids.push(id);
+          var who = db.people.filter(function (x) { return x.person === find(db.tasks, id, 'task').owner; })[0];
+          if (who && !who.state && !headOf(db, one.states[0]) && one.states[0] !== 'Head office') who.state = one.states[0];
         });
         if (!quiet) log(db, ctx, g.id, ids[0], 'Added "' + str(d.title) + '" for ' + d.perState.map(function (p) { return p.state; }).join(', '));
         return ids[0];
@@ -264,6 +267,15 @@ var GoalActions = (function () {
       find(db.goals, goal, 'goal');
       log(db, ctx, goal, d.item || goal, text);
       return 'ok';
+    },
+    // Each state has its own head; they are filled in as owners when a task is repeated in each state
+    setStateHead: function (db, d, ctx) {
+      var st = need(d.state, 'Pick a state.');
+      if (allStates(db).indexOf(st) < 0) fail(st + ' is not on the list of states.');
+      var name = str(d.person);
+      db.people.forEach(function (x) { if (x.state === st) x.state = ''; });
+      if (name) { person(db, name, d.team); db.people.filter(function (x) { return x.person === name; })[0].state = st; }
+      return st;
     },
     addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; }
   };
