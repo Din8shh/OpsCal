@@ -157,7 +157,8 @@ var GoalLogic = (function () {
       if (c.states.length) c.target = maxDate(c.states.map(function (s) { return c.stateTargets[s]; })) || g.target;
       var gt = tasks.filter(function (t) { return t.goal === g.id; });
       var gm = milestones.filter(function (m) { return m.goal === g.id; });
-      c.start = gt.map(function (t) { return t.start || t.due; }).filter(Boolean).sort()[0] || '';
+      // When the goal's clock started: its start date (the day it was planned), or its first task if that is earlier
+      c.start = [g.start].concat(gt.map(function (t) { return t.start || t.due; })).filter(Boolean).sort()[0] || '';
 
       // Critical path: from the last-finishing task, walk back along the latest-finishing dependency
       var crit = [];
@@ -224,7 +225,15 @@ var GoalLogic = (function () {
     return '';
   }
 
-  return { compute: compute, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
+  // Share of the time from the goal's start to its target that has passed, 0 to 100
+  function timeUsed(g, today) {
+    if (g.state === 'Achieved') return 100;
+    if (!g.start || !g.target) return 0;
+    var span = diff(g.target, g.start);
+    return span > 0 ? Math.max(0, Math.min(100, Math.round(diff(today, g.start) / span * 100))) : 100;
+  }
+
+  return { compute: compute, timeUsed: timeUsed, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
     TASK_STATUSES: TASK_STATUSES, APPROVAL_STATUSES: APPROVAL_STATUSES, GOAL_STATES: GOAL_STATES, PRIORITIES: PRIORITIES };
 })();
 if (typeof module !== 'undefined') module.exports = GoalLogic;
