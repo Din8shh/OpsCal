@@ -23,7 +23,7 @@ function nudge(name) {
   const first = firstName(name);
   openDialog({ title: 'Nudge ' + name, intro: 'Nothing is sent from here. Copy the message, or open it in WhatsApp or your email, check it, and send it yourself.',
     body: F('Message', '<textarea id="nudgeMsg" name="msg" rows="8">' + esc(nudgeText(name)) + '</textarea>', 'you can edit it'),
-    left: '<div class="r"><button type="button" class="btn" data-share="wa">' + icon('chat', 15) + 'WhatsApp</button><button type="button" class="btn" data-share="mail" data-who="' + esc(first) + '">' + icon('mail', 15) + 'Email</button></div>',
+    left: '<div class="r"><a class="btn" data-share="wa" href="https://wa.me/" target="_blank" rel="noopener">' + icon('chat', 15) + 'WhatsApp</a><a class="btn" data-share="mail" href="mailto:">' + icon('mail', 15) + 'Email</a></div>',
     ok: 'Copy message',
     onSubmit: () => {
       const area = $('#nudgeMsg');
@@ -33,10 +33,10 @@ function nudge(name) {
       });
     } });
 }
+// plain links (popup blockers leave them alone): the address is filled in with the message as it is when tapped
 function share(kind, el) {
   const text = ($('#nudgeMsg') || {}).value || '';
-  if (kind === 'wa') window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
-  else location.href = 'mailto:?subject=' + encodeURIComponent('Quick check-in from the strategy team') + '&body=' + encodeURIComponent(text);
+  el.href = kind === 'wa' ? 'https://wa.me/?text=' + encodeURIComponent(text) : 'mailto:?subject=' + encodeURIComponent('Quick check-in from the strategy team') + '&body=' + encodeURIComponent(text);
 }
 
 // ================================================================ effects
