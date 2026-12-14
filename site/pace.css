@@ -583,3 +583,20 @@ button.dep:hover,a.dep:hover{background:color-mix(in srgb,var(--soft) 60%,var(--
 @media(min-width:901px){.pl{grid-template-rows:minmax(0,1fr)}.pl .ask{min-height:0}}
 .pl .nav2{position:sticky;bottom:0;background:var(--bg);padding-bottom:4px;z-index:2;box-shadow:0 -14px 14px -10px var(--bg)}
 @media(max-width:560px){.toast{width:calc(100vw - 24px);bottom:12px;justify-content:space-between}}
+/* Horizon: approvals and overdue work on the goal bars */
+.lane .hm{position:absolute;top:15px;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:var(--card);padding:0;cursor:pointer;z-index:1}
+.lane .hm.od:not(.ap){background:var(--bad);border-color:var(--bad)}
+.lane .hm.ap.od{border-color:var(--bad);box-shadow:inset 0 0 0 2px var(--card),inset 0 0 0 6px var(--bad)}
+.lane .hm .d{position:absolute;left:12px;top:-6px;font-size:11px;font-weight:650;color:var(--bad-ink);background:var(--card);border-radius:4px;padding:0 3px;line-height:16px;white-space:nowrap;pointer-events:none}
+.lane .hm:hover,.lane .hm:focus-visible{transform:translate(-50%,-50%) scale(1.25)}
+.hzkey{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:13px;color:var(--mute)}
+.hzkey span{display:inline-flex;align-items:center;gap:7px}
+.hzkey .k{position:static;display:inline-block;transform:none}
+.hzkey .k.s{width:9px;height:9px;border:2px solid var(--time);border-radius:2px;transform:rotate(45deg)}
+.hzkey .k.hm{width:11px;height:11px;border-radius:50%;border:2px solid var(--accent)}
+.hzkey .k.hm.od{background:var(--bad);border-color:var(--bad)}
+.apl{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:650;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 6px;vertical-align:1px}
+.ev.ap{box-shadow:inset 3px 0 0 var(--accent)}
+.ev.ap svg{vertical-align:-2px}
+.dinp{border:1px solid var(--line);border-radius:10px;padding:4px 8px;background:var(--bg);font-size:15px;min-height:36px}
+.toast .mo{white-space:nowrap}

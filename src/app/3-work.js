@@ -27,9 +27,20 @@ function viewWork() {
 }
 
 // ================================================================ Horizon (calendar)
+// Open approvals and overdue work on a goal's bar, at their current deadline. Tap one to open it.
+function marks(g, x) {
+  return D.tasks.filter(t => t.goal === g.id && !t.done && !t.cancelled && t.currentDeadline && (t.type === 'Approval' || t.overdueBy > 0)).map(t => {
+    const ap = t.type === 'Approval', od = t.overdueBy > 0;
+    const tip = (ap ? 'Approval: ' : '') + t.title + (ap ? (t.owner ? ', with ' + t.owner : ', no approver yet') + ' (' + t.status.toLowerCase() + ')' : t.owner ? ', ' + t.owner : '') +
+      (od ? ', ' + plural(t.overdueBy, 'day') + ' late' : ', due ' + fmt(t.currentDeadline));
+    return '<button class="hm' + (ap ? ' ap' : '') + (od ? ' od' : '') + '" type="button" data-open="' + esc(t.id) + '" style="left:' + x(t.currentDeadline).toFixed(2) + '%" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (od ? '<span class="d">+' + t.overdueBy + 'd</span>' : '') + '</button>';
+  }).join('');
+}
+const APL = '<span class="apl">' + icon('approve', 13) + 'Approval</span> ';
 function viewHorizon() {
   const goals = active();
-  const head = '<section class="hero"><div class="eyebrow">The horizon</div><h1>Every goal on one line of time.</h1><p class="lede">Each bar runs from a goal\'s start to its flag. The coloured part is work done; if it trails the Today line, the goal is behind pace.</p></section>';
+  const head = '<section class="hero"><div class="eyebrow">The horizon</div><h1>Every goal on one line of time.</h1><p class="lede">Each bar runs from a goal\'s start to its flag. The coloured part is work done; if it trails the Today line, the goal is behind pace.</p>' +
+    '<div class="hzkey"><span><i class="k s"></i>Milestone</span><span><i class="k hm ap"></i>Approval</span><span><i class="k hm od"></i>Overdue, with days late</span></div></section>';
   if (!goals.length) return head + '<div class="card empty" style="margin-top:26px"><h3>No goals in motion</h3><p>Plan a goal and it shows here as a bar from its start to its target date.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>';
   const s0 = goals.reduce((m, g) => g.start && g.start < m ? g.start : m, S.today), e0 = goals.reduce((m, g) => g.target > m ? g.target : m, S.today);
   const a = P(s0), b = P(e0), months = [];
@@ -43,6 +54,7 @@ function viewHorizon() {
     return '<div class="lane"><a class="lt" href="#goal-' + esc(g.id) + '">' + ring(g, 34, { center: false, now: false }) + '<span>' + esc(g.title) + '<small>' + esc(say(g).t) + '</small></span></a><div class="lb">' +
       '<div class="bar2 tone-' + tone(g.health) + '" style="left:' + x(st).toFixed(2) + '%;width:' + w.toFixed(2) + '%;--w:' + (g.pct || 0) + '%;--i:' + i + '"><i></i></div>' +
       ms.map(m => '<a class="s' + (m.done ? ' done' : '') + '" href="#goal-' + esc(g.id) + '" style="left:' + x(m.due).toFixed(2) + '%" title="' + esc(m.title + ', ' + (m.done ? 'done' : 'by ' + fmt(m.due))) + '" aria-label="' + esc(m.title) + '"></a>').join('') +
+      marks(g, x) +
       '<span class="tg" style="left:' + x(g.target).toFixed(2) + '%" title="Target ' + fmt(g.target) + '"><svg width="14" height="30" viewBox="0 0 22 48" aria-hidden="true"><path d="M2 2v46" stroke="currentColor" stroke-width="3"/><path d="M3 3h15l-3.5 5L18 13H3z" fill="currentColor"/></svg></span></div></div>';
   }).join('');
   const items = [];
@@ -50,10 +62,10 @@ function viewHorizon() {
   const overdue = D.tasks.filter(t => !t.done && t.overdueBy > 0 && isActive(t.goal)).sort(byKey(t => t.currentDeadline));
   const wk = d => { const n = L.diff(d, S.today); return n < 7 ? 'This week' : n < 14 ? 'Next week' : 'In ' + Math.floor(n / 7) + ' weeks'; };
   let lastW = '', ag = '';
-  if (overdue.length) ag += '<div class="wk" style="color:var(--bad-ink)">Overdue</div>' + overdue.map(t => '<button class="ag" type="button" data-open="' + esc(t.id) + '"><span class="dt">' + DAYN[dow(t.currentDeadline)] + ' ' + fmt(t.currentDeadline) + '</span><span>' + esc(t.title) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[t.goal].title) + ' · ' + esc(t.owner) + '</span></span><span class="st tone-bad">' + esc(t.lateText || 'Overdue') + '</span></button>').join('');
+  if (overdue.length) ag += '<div class="wk" style="color:var(--bad-ink)">Overdue</div>' + overdue.map(t => '<button class="ag" type="button" data-open="' + esc(t.id) + '"><span class="dt">' + DAYN[dow(t.currentDeadline)] + ' ' + fmt(t.currentDeadline) + '</span><span>' + (t.type === 'Approval' ? APL : '') + esc(t.title) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[t.goal].title) + (t.owner ? ' · ' + (t.type === 'Approval' ? 'with ' : '') + esc(t.owner) : '') + '</span></span><span class="st tone-bad">' + esc(t.lateText || 'Overdue') + '</span></button>').join('');
   items.forEach(e => {
     const w = wk(e.d); if (w !== lastW) { ag += '<div class="wk">' + w + '</div>'; lastW = w; }
-    const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : esc(e.t)) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (e.id && M.t[e.id].owner ? ' · ' + esc(M.t[e.id].owner) : '') + '</span></span>' + (e.id ? '<span class="st tone-' + stTone(M.t[e.id].status) + '">' + esc(M.t[e.id].status) + '</span>' : '<span></span>');
+    const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : (e.a ? APL : '') + esc(e.t)) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (e.id && M.t[e.id].owner ? ' · ' + (e.a ? 'with ' : '') + esc(M.t[e.id].owner) : '') + '</span></span>' + (e.id ? '<span class="st tone-' + stTone(M.t[e.id].status) + '">' + esc(M.t[e.id].status) + '</span>' : '<span></span>');
     ag += e.id ? '<button class="ag" type="button" data-open="' + esc(e.id) + '">' + inner + '</button>' : '<a href="#goal-' + esc(e.g) + '">' + inner + '</a>';
   });
   return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div>' + MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '') + '</div>').join('') + '</div>' +
@@ -123,7 +135,7 @@ function taskSheet() {
   else if (!mode && !t.done && t.delayReason && (t.status === 'Sent back' || t.status === 'Delayed')) b += '<div class="blk' + (t.status === 'Delayed' ? ' warn' : '') + '" style="margin-top:16px"><b>' + (t.status === 'Sent back' ? 'Why it was sent back' : 'Why it moved') + '</b>' + esc(t.delayReason) + '</div>';
   const copies = t.group ? D.tasks.filter(x => x.group === t.group && x.id !== t.id) : [];
   b += '<dl class="kv"><div><dt>' + (t.type === 'Approval' ? 'Approver' : 'Owner') + '</dt><dd>' + who(t.owner, 22) + '</dd></div><div><dt>Team</dt><dd>' + esc(t.team || '—') + '</dd></div>' +
-    '<div><dt>Due</dt><dd>' + esc(fmtL(t.currentDeadline)) + (t.revisedDue ? ' <s class="faint" title="First planned date">' + esc(fmt(t.due)) + '</s>' : '') + '</dd></div><div><dt>' + (t.done && !t.cancelled ? 'Done on' : 'Starts') + '</dt><dd>' + esc(t.done && !t.cancelled ? fmtL(t.doneOn) : t.start ? fmtL(t.start) : '—') + '</dd></div>' +
+    '<div><dt>Due</dt><dd>' + esc(fmtL(t.currentDeadline)) + (t.revisedDue ? ' <s class="faint" title="First planned date">' + esc(fmt(t.due)) + '</s>' : '') + '</dd></div>' + (t.done && !t.cancelled ? '<div><dt><label for="doneOnIn">' + (t.type === 'Approval' ? 'Approved on' : 'Finished on') + '</label></dt><dd><input type="date" id="doneOnIn" class="dinp" value="' + esc(t.doneOn || S.today) + '" max="' + esc(S.today) + '" data-id="' + esc(t.id) + '"><span class="faint" style="display:block;font-size:12px;margin-top:3px">' + (t.delayedBy > 0 ? plural(t.delayedBy, 'day') + ' after its ' + (t.revisedDue ? 'first planned' : 'due') + ' date. ' : 'On time. ') + 'Change it if it was finished earlier.</span></dd></div>' : '<div><dt>Starts</dt><dd>' + esc(t.start ? fmtL(t.start) : '—') + '</dd></div>') +
     (g && (g.states || []).length ? '<div><dt>States</dt><dd>' + esc(t.states.length ? t.states.join(', ') : g.states.length > 1 ? 'All ' + g.states.length + ' of the goal\'s states' : g.states[0]) + '</dd></div>' : '') +
     '<div><dt>Supporting teams</dt><dd>' + esc((t.supportingTeams || []).join(', ') || '—') + '</dd></div><div><dt>In this status</dt><dd>' + (t.statusSince ? esc(fmt(t.statusSince)) + (t.statusDays ? ' · ' + plural(t.statusDays, 'day') : '') : '—') + '</dd></div></dl>';
   if (t.link || (m && m.link) || (g && g.link)) b += '<div class="lbl">Files</div><div class="files">' + (t.link ? fileLink(t.link, 'This ' + (t.type === 'Approval' ? 'approval' : 'task') + '\'s ' + linkKind(t.link).replace('Link', 'file')) : '') + (m && m.link ? fileLink(m.link, 'Milestone: ' + m.title) : '') + (g && g.link ? fileLink(g.link, 'Goal: ' + g.title) : '') + '</div>';
@@ -180,8 +192,20 @@ function quickStatus(id, to, el) {
       const st = $('.stn[data-ms="' + CSS.escape(nt.milestone) + '"]'); if (st) st.classList.add('ripple');
       confetti(60); toast('Milestone reached: ' + msNow.title + note, { undo });
     } else if (g && g.state === 'Active' && g.total && g.doneCount === g.total && g.doneCount > gBefore) { confetti(140); toast('Every task in ' + g.title + ' is done. Mark the goal achieved from Edit goal.' + note, { undo }); }
-    else toast(nt && nt.done && !nt.cancelled ? (nt.type === 'Approval' ? 'Approved. ' : 'Done. ') + (g ? g.doneCount + ' of ' + g.total + ' tasks in this goal.' : '') + note : '"' + t.title + '" is now ' + to.toLowerCase() + '.', { undo });
+    else toast(nt && nt.done && !nt.cancelled ? (nt.type === 'Approval' ? 'Approved. ' : 'Done. ') + (g ? g.doneCount + ' of ' + g.total + ' tasks in this goal.' : '') + note : '"' + t.title + '" is now ' + to.toLowerCase() + '.', { undo, more: nt && nt.done && !nt.cancelled ? finishedEarlier(id) : null });
   }, e => { S.prev = null; fail(e); });
+}
+// After a quick tick, the toast offers to set the real finish date (it defaults to today).
+const finishedEarlier = id => ({ label: 'Finished earlier?', fn: () => { openSheet(id); setTimeout(() => { const f = $('#doneOnIn'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }, 150); } });
+function saveDoneOn(el) {
+  const t = M.t[el.dataset.id]; if (!t || !t.done || t.cancelled) return;
+  const d = el.value;
+  if (!d || d === t.doneOn) { el.value = t.doneOn || ''; return; }
+  if (d > S.today) { el.value = t.doneOn || ''; toast('The finish date can\'t be in the future.', { error: true }); return; }
+  snapPrev();
+  save('updateStatus', { id: t.id, status: t.status, doneOn: d, note: (t.type === 'Approval' ? 'Approval date' : 'Finish date') + ' changed to ' + fmtL(d) })
+    .then(() => { const nt = M.t[t.id]; if (S.sheet === t.id) renderSheet(); toast((nt && nt.type === 'Approval' ? 'Approval date' : 'Finish date') + ' set to ' + fmtL(d) + (nt && nt.delayedBy > 0 ? '. That is ' + plural(nt.delayedBy, 'day') + ' after its ' + (nt.revisedDue ? 'first planned' : 'due') + ' date.' : '. That is on time.')); },
+      e => { S.prev = null; el.value = t.doneOn || ''; fail(e); });
 }
 function submitReason(f) {
   const t = M.t[S.sheet], mode = S.sheetMode; if (!t) return;
