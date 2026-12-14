@@ -45,55 +45,85 @@ function makeEnv() {
   vm.runInContext(fs.readFileSync(__dirname + '/../apps-script/Code.gs', 'utf8'), ctx);
   return { ctx, sheets, props };
 }
-const { ctx, sheets, props } = makeEnv();
+const { ctx, sheets } = makeEnv();
 assert.throws(() => ctx.setup(), /Change VIEW_CODE/, 'default codes refused');
 vm.runInContext("VIEW_CODE = 'see-goals'; EDIT_PASSCODE = 'edit-goals';", ctx);
 assert.strictEqual(ctx.setup(), 'Setup done');
 vm.runInContext("VIEW_CODE = 'change-me-view'; EDIT_PASSCODE = 'change-me-edit';", ctx);
 assert.strictEqual(ctx.setup(), 'Setup done', 'rerun with blanked codes keeps stored ones');
 assert.ok(!sheets.Sheet1, 'blank Sheet1 removed');
-assert.deepStrictEqual(Object.keys(sheets).sort(), ['Goals', 'Settings', 'Tasks', 'Teams & People']);
+assert.deepStrictEqual(Object.keys(sheets).sort(), ['Goals', 'Milestones', 'Settings', 'Tasks', 'Teams & People', 'Updates']);
 const get = code => JSON.parse(ctx.doGet({ parameter: { code } }).text);
-const post = (action, data, passcode = 'edit-goals') => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ passcode, action, data }) } }).text);
+const post = (action, data, passcode = 'edit-goals') => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ passcode, who: 'Dinesh Y.', action, data }) } }).text);
+const L = require('../site/logic.js');
+const computed = r => L.compute(r.data, r.data.today);
 assert.strictEqual(get('nope').error, 'wrong-view-code');
 assert.strictEqual(get('see-goals').ok, true);
+assert.strictEqual(get('see-goals').data.settings.areas.length, 7);
 assert.strictEqual(post('checkPasscode', {}, 'bad').error, 'wrong-passcode');
-// Add the MP goal and plan backwards
-let r = post('addGoal', { title: 'Start Madhya Pradesh operations', doneMeans: 'First shift running at the MP site', target: '2027-06-15', owner: 'Sunil P.', ownerTeam: 'Operations', finalMilestone: 'Go-live: first shift' });
+assert.strictEqual(post('checkPasscode', {}).ok, true);
+
+// A goal with milestones and first tasks in one go
+let r = post('addGoal', { title: 'Start Madhya Pradesh operations', doneMeans: 'First shift running', target: '2027-06-15', owner: 'Sunil P.', ownerTeam: 'Operations', area: 'Operations', priority: 'High',
+  milestones: [{ title: 'Equipment ordered', due: '2027-03-20' }, { title: 'First shift running', due: '2027-06-15' }],
+  tasks: [{ title: 'Get vendor quotes', owner: 'Ravi K.', ownerTeam: 'Maintenance', due: '2027-02-28', milestoneIndex: 0 }] });
 assert.ok(r.ok, r.error); assert.strictEqual(r.result, 'G-01');
-assert.strictEqual(r.data.tasks.length, 1); const golive = r.data.tasks[0].id;
-r = post('addTask', { goal: 'G-01', beforeTaskId: golive, title: 'Install and test machines', category: 'Maintenance', team: 'Maintenance', owner: 'Ravi K.', start: '2027-05-16', end: '2027-06-04', due: '2027-06-05', milestone: true });
-assert.ok(r.ok, r.error);
-const install = r.result;
-assert.deepStrictEqual(r.data.tasks.find(t => t.id === golive).dependsOn, [install]);
-assert.strictEqual(r.data.people.length, 2, 'Ravi K. saved automatically');
-r = post('addTask', { goal: 'G-01', beforeTaskId: install, title: 'Business Head approval', category: 'Finance', team: 'Business Head', owner: 'Arjun M.', due: '2027-03-15' });
-assert.ok(r.ok, r.error); const appr = r.result;
+assert.strictEqual(r.data.milestones.length, 2); assert.strictEqual(r.data.tasks.length, 1);
+assert.strictEqual(r.data.tasks[0].milestone, 'M-001'); assert.strictEqual(r.data.tasks[0].team, 'Maintenance');
+assert.strictEqual(r.data.people.length, 2, 'new people saved with their team');
+assert.strictEqual(r.data.updates[0].who, 'Dinesh Y.'); assert.strictEqual(r.data.updates[0].text, 'Created the goal');
+const quotes = r.data.tasks[0].id;
+// new person without a team is refused, with a plain message
+assert.match(post('addTask', { goal: 'G-01', title: 'X', owner: 'New Person', due: '2027-04-01' }).error, /is new here/);
+// approval, planned backwards
+r = post('addTask', { goal: 'G-01', milestone: 'M-001', type: 'Approval', title: 'Business Head approval', owner: 'Arjun M.', ownerTeam: 'Business Head', due: '2027-03-15' }); assert.ok(r.ok, r.error);
+const appr = r.result;
+r = post('addTask', { goal: 'G-01', milestone: 'M-001', title: 'Place parts order', owner: 'Ravi K.', dependsOn: [appr], due: '2027-03-20' }); assert.ok(r.ok, r.error);
+const order = r.result;
+r = post('addTask', { goal: 'G-01', milestone: 'M-001', title: 'Compare quotes', owner: 'Ravi K.', due: '2027-03-01', beforeTaskId: appr }); assert.ok(r.ok, r.error);
+assert.deepStrictEqual(r.data.tasks.find(t => t.id === appr).dependsOn, [r.result], 'add step before links the later task');
+// loops refused
+assert.match(post('updateTask', { id: appr, dependsOn: [order] }).error, /loop/);
 // status rules
-assert.match(post('updateStatus', { id: appr, status: 'Delayed' }).error, /revised due date/);
-assert.match(post('updateStatus', { id: appr, status: 'Blocked' }).error, /reason/);
-r = post('updateStatus', { id: appr, status: 'In progress' }); assert.ok(r.ok);
-let g = r.data.goals[0]; if (process.env.DBG) console.log(JSON.stringify(r.data.tasks.map(t=>[t.id,t.dependsOn,t.dependents])), sheets.Tasks.data.map(r=>r.slice(0,9).join("|")));
-assert.strictEqual(g.health, 'At risk'); assert.strictEqual(g.holdup, 'Business Head approval, overdue by 4 days'); assert.strictEqual(g.holdupWaiting, 2);
+assert.match(post('updateStatus', { id: appr, status: 'Done' }).error, /Status should be one of: Not started, Waiting, Approved, Sent back/);
+assert.match(post('updateStatus', { id: appr, status: 'Sent back' }).error, /why it was sent back/);
+r = post('updateStatus', { id: appr, status: 'Waiting' }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.tasks.find(t => t.id === appr).statusSince, TODAY);
+assert.match(post('updateStatus', { id: order, status: 'Delayed', delayReason: 'x' }).error, /new date/);
+assert.match(post('updateStatus', { id: order, status: 'Blocked' }).error, /in the way/);
+let c = computed(r);
+assert.strictEqual(c.goals[0].health, 'At risk', 'overdue work inside');
 // Sheet auto columns written
-const gRow = sheets.Goals.data[1]; assert.strictEqual(gRow[6], 'At risk'); assert.strictEqual(gRow[11], 'Business Head approval, overdue by 4 days');
-const tHead = sheets.Tasks.data[0]; const tRow = sheets.Tasks.data.find(x => x[0] === install);
-assert.strictEqual(tRow[tHead.indexOf('Waiting on')], 'Business Head (Arjun M.)');
-// cannot remove started task; can remove not-started one and links are cleaned
-assert.match(post('removeTask', { id: appr }).error, /Only Not started/);
-r = post('removeTask', { id: install }); assert.ok(r.ok);
-assert.deepStrictEqual(r.data.tasks.find(t => t.id === golive).dependsOn, []);
-// Delayed pushes past target -> Late
-r = post('addTask', { goal: 'G-01', title: 'Parts delivered', category: 'Maintenance', team: 'Maintenance', owner: 'Ravi K.', due: '2027-06-10' }); assert.ok(r.ok);
-r = post('updateStatus', { id: r.result, status: 'Delayed', revisedDue: '2027-06-20', delayReason: 'Vendor slipped' }); assert.ok(r.ok, r.error);
-assert.strictEqual(r.data.goals[0].health, 'Late'); assert.strictEqual(r.data.goals[0].daysToSpare, -5);
-// Done records date
-r = post('updateStatus', { id: appr, status: 'Done' }); assert.strictEqual(r.data.tasks.find(t => t.id === appr).doneOn, TODAY);
-// new person needs a team
-assert.match(post('addTask', { goal: 'G-01', title: 'X', category: 'HR', team: '', owner: 'New Person', due: '2027-04-01' }).error, /Missing: team/);
-// goal state and removal
+const gHead = sheets.Goals.data[0], gRow = sheets.Goals.data[1];
+assert.strictEqual(gRow[gHead.indexOf('Health')], 'At risk');
+assert.strictEqual(gRow[gHead.indexOf('Holding things up')], 'Get vendor quotes (19 days overdue)');
+const tHead = sheets.Tasks.data[0], tRow = sheets.Tasks.data.find(x => x[0] === appr);
+assert.strictEqual(tRow[tHead.indexOf('Needs attention')], '4 days late');
+assert.strictEqual(tRow[tHead.indexOf('Type')], 'Approval');
+assert.strictEqual(sheets.Milestones.data[1][sheets.Milestones.data[0].indexOf('Health')], 'At risk');
+// approve: counts as done, records date
+r = post('updateStatus', { id: appr, status: 'Approved' }); assert.ok(r.ok, r.error); assert.ok(post('updateStatus', { id: quotes, status: 'Done' }).ok); r = post('updateStatus', { id: quotes, status: 'Not started' }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.tasks.find(t => t.id === appr).doneOn, TODAY);
+// delayed past the target -> off track; original due kept
+r = post('updateStatus', { id: order, status: 'Delayed', revisedDue: '2027-06-20', delayReason: 'Vendor slipped' }); assert.ok(r.ok, r.error);
+c = computed(r); assert.strictEqual(c.goals[0].health, 'Off track'); assert.strictEqual(c.goals[0].daysToSpare, -5);
+assert.strictEqual(r.data.tasks.find(t => t.id === order).due, '2027-03-20');
+assert.match(r.data.updates[r.data.updates.length - 1].text, /Delayed, new date 20 Jun 2027\. Reason: Vendor slipped/);
+// notes
+r = post('addNote', { item: order, text: 'Chasing the vendor daily' }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.updates[r.data.updates.length - 1].goal, 'G-01');
+// deletes
+assert.match(post('removeTask', { id: order }).error, /Only tasks that have not started/);
+r = post('removeTask', { id: quotes }); assert.ok(r.ok, r.error);
+r = post('removeMilestone', { id: 'M-001' }); assert.ok(r.ok, r.error);
+assert.ok(r.data.tasks.every(t => t.milestone !== 'M-001'), 'tasks kept, moved out of the milestone');
 assert.match(post('removeGoal', { id: 'G-01' }).error, /Dropped/);
 r = post('updateGoal', { id: 'G-01', state: 'On hold' }); assert.ok(r.ok, r.error);
-assert.match(post('updateGoal', { id: 'G-01', state: 'Maybe' }).error, /State must be/);
+assert.strictEqual(computed(r).goals[0].health, 'On hold');
+assert.match(post('updateGoal', { id: 'G-01', state: 'Maybe' }).error, /State should be/);
+assert.match(post('updateGoal', { id: 'G-01', area: 'Space' }).error, /Area should be/);
 assert.strictEqual(post('nonsense', {}).error, 'Unknown action');
+// a fresh read gives the same records back
+const again = get('see-goals').data;
+assert.strictEqual(again.tasks.length, r.data.tasks.length); assert.deepStrictEqual(again.tasks.find(t => t.id === order).dependsOn, [appr]);
 console.log('server: all checks pass');

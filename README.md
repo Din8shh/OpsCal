@@ -2,11 +2,12 @@
 
 Live site: https://din8shh.github.io/OpsCal/
 
-A tracker for the business goals of the year. Every goal is a route from its first task to its target date. The site answers three questions for each goal: will we make it, where are we, and what is the critical blocker.
+A tracker for the business goals of the year. Each **goal** has a target date and is planned backwards into **milestones**, and each milestone into **tasks**. An **approval** is a task whose owner is the approver, so sign-off chains show up as real steps.
 
-- **Data** lives in a Google Sheet (tabs: Goals, Tasks, Teams & People, Settings).
-- **Service**: a small Google Apps Script web app attached to the Sheet. It reads the Sheet for the website and writes changes made in Edit mode. Writes need the edit passcode.
+- **Data** lives in a Google Sheet (tabs: Goals, Milestones, Tasks, Updates, Teams & People, Settings).
+- **Service**: a small Google Apps Script web app attached to the Sheet. It hands the records to the website and saves changes. Saving needs the edit passcode.
 - **Website**: static files in `site/`, published to GitHub Pages by `.github/workflows/pages.yml` on every push to `main`. The site asks for a view code once per device.
+- The website shows a change straight away, then saves it to the Sheet. Anyone can click **New** or **Add task**; the first time they save, the site asks for the edit passcode and their name, and remembers both on that device.
 
 Until the service address is filled in, the website runs in **demo mode** with sample goals, so it can be tried safely.
 
@@ -16,7 +17,7 @@ Until the service address is filled in, the website runs in **demo mode** with s
 2. Delete what is in `Code.gs` there, and paste the whole of [`apps-script/Code.gs`](apps-script/Code.gs) from this repository.
 3. At the top of the pasted code, change the two codes:
    - `VIEW_CODE`: everyone types this once per device to open the website.
-   - `EDIT_PASSCODE`: only the strategy team uses this, to unlock Edit mode.
+   - `EDIT_PASSCODE`: only the strategy team has this. The site asks for it the first time someone saves a change.
 4. Click **Save**, choose the function **setup** in the toolbar and click **Run**. Google asks for permission the first time: allow it.
    Setup creates the tabs and headers, stores the two codes in Script Properties (never in the Sheet), and adds a daily refresh at 6 AM.
 5. After setup has run, you can put the two codes back to `change-me-...` in the editor and save. The real codes stay stored in Script Properties.
@@ -30,26 +31,26 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 
 ## How the rules work
 
-- **Health** of a goal
-  - *Late*: the planned finish (the latest open-task deadline) is after the target date, or the target date has passed.
-  - *At risk*: any open task is overdue, delayed or blocked.
-  - *On track*: otherwise.
-- **Critical path**: from the task that finishes last, walk back through the dependency that finishes latest. These are the steps that move the goal date.
-- **Critical blocker**: the open task holding the goal back the most. Blocked tasks first, then the most days overdue or delayed. It shows how many tasks wait on it.
-- **Days to spare** = target date minus planned finish. Negative means late.
-- The original **due date is never overwritten**. A move goes into *Revised due date*, and *Delayed by* counts from the original due date.
-- **Pending** = not done and overdue, or due within 7 days (change the window on the Settings tab).
-- *Delayed* needs a revised date and a reason. *Blocked* needs a reason. *Done* records the date.
-- Only *Not started* tasks can be removed.
-- A new person typed into a form is added to Teams & People with their team.
+- **Goal health**
+  - *Off track*: the forecast finish (the latest open task or milestone date) is after the target date, or the target date has passed with work still open.
+  - *At risk*: any open task is overdue, delayed, blocked or sent back.
+  - *On track*: otherwise. Achieved, On hold and Dropped goals show their state instead.
+- **Holding things up**: the open task in the worst trouble. Blocked and sent-back work first, then the most days late. It shows how many tasks wait on it.
+- **Days to spare** = target date minus forecast finish. Negative means late.
+- **Needs attention**: blocked or sent back, overdue, delayed, an approval waiting longer than 3 days, or due within 7 days. Both windows are on the Settings tab.
+- The original **due date is never overwritten**. A move goes into *Revised due date*, and *Delayed by* counts from the original date.
+- *Delayed* needs a new date and a reason. *Blocked* and *Sent back* need a reason. *Done* and *Approved* record the date.
+- Only *Not started* tasks can be deleted. A goal with started work cannot be deleted: mark it Dropped instead.
+- Every change is written to the **Updates** tab with who made it and when. People can also post notes.
+- A new person typed as an owner is added to Teams & People with their team.
 
 ## Repository
 
 | Path | What it is |
 | --- | --- |
-| `site/` | The website (no build step). `logic.js` holds the shared rules. |
+| `site/` | The website (no build step). `logic.js` holds the rules and `actions.js` the changes; both are shared with the service. |
 | `apps-script/server.js` | The service source. |
-| `apps-script/Code.gs` | Generated: service plus shared rules, ready to paste. |
+| `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
 | `test/` | `node test/logic.test.js` and `node test/server.test.js` |
 

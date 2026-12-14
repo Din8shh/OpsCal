@@ -1,713 +1,920 @@
-/* Goal Tracker website. Reads computed data from the Apps Script service (or the sample data) and draws three screens. */
+/* Goal Tracker website. Reads the records from the Apps Script service (or the sample data), works everything out with
+   GoalLogic, and saves changes with GoalActions: first on screen, straight away, then in the Google Sheet. */
 var store = (function () {
   // localStorage can be missing or refused (private windows, embedded previews): fall back to memory.
   var mem = {};
   function ls() { try { return window.localStorage; } catch (e) { return null; } }
   return {
-    getItem: function (k) { try { var l = ls(); if (l) return l.getItem(k); } catch (e) {} return k in mem ? mem[k] : null; },
-    setItem: function (k, v) { mem[k] = String(v); try { var l = ls(); if (l) l.setItem(k, v); } catch (e) {} },
-    removeItem: function (k) { delete mem[k]; try { var l = ls(); if (l) l.removeItem(k); } catch (e) {} }
+    get: function (k) { try { var l = ls(); if (l) return l.getItem(k); } catch (e) {} return k in mem ? mem[k] : null; },
+    set: function (k, v) { mem[k] = String(v); try { var l = ls(); if (l) l.setItem(k, v); } catch (e) {} },
+    del: function (k) { delete mem[k]; try { var l = ls(); if (l) l.removeItem(k); } catch (e) {} }
   };
 })();
+
 (function () {
   'use strict';
   var CFG = window.GOAL_TRACKER_CONFIG || {};
   var API = (CFG.API_URL || '').trim();
   var DEMO = !API;
-  var LS = { view: 'gt.viewCode', pass: 'gt.passcode', edit: 'gt.editOn' };
-  var S = { data: null, raw: null, editing: false, passcode: '' };
+  var LS = { view: 'gt.viewCode', pass: 'gt.passcode', who: 'gt.who' };
+  var L = GoalLogic;
+  var S = {
+    base: null, data: null, today: '', passcode: store.get(LS.pass) || '', who: store.get(LS.who) || '',
+    panel: '', lastRoute: '', saving: 0, loadedAt: null,
+    tf: { quick: 'open', goal: '', team: '', person: '', q: '' }, gf: { area: '' }
+  };
+  var M = {}; // lookups: tasks, goals, milestones by id
   var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   var app = $('#app');
 
-  // ------------------------------------------------------------ helpers
+  // ================================================================ helpers
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function parts(d) { var p = String(d).split('-'); return { y: +p[0], m: +p[1], d: +p[2] }; }
-  function fmt(d) { if (!d) return ''; var p = parts(d); return (p.d < 10 ? '0' : '') + p.d + '-' + MON[p.m - 1] + '-' + p.y; }
-  function fmtS(d) { if (!d) return ''; var p = parts(d); return (p.d < 10 ? '0' : '') + p.d + '-' + MON[p.m - 1]; }
-  function dayName(d) { var p = parts(d); return DAYN[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]; }
-  function addDays(d, n) { var p = parts(d); var x = new Date(Date.UTC(p.y, p.m - 1, p.d + n)); return x.toISOString().slice(0, 10); }
-  var diff = GoalLogic.diff;
+  function fmt(d) { if (!d) return ''; var p = parts(d); return p.d + ' ' + MON[p.m - 1] + ' ' + p.y; }
+  function fmtS(d) { if (!d) return ''; var p = parts(d); return p.d + ' ' + MON[p.m - 1] + (String(p.y) === S.today.slice(0, 4) ? '' : ' ' + p.y); }
+  function weekday(d) { var p = parts(d); return DAYN[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()]; }
+  function longDate(d) { var p = parts(d); return weekday(d) + ', ' + p.d + ' ' + MONTH[p.m - 1] + ' ' + p.y; }
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
-  function hcls(h) { return 'h-' + String(h).replace(/\s/g, ''); }
-  var HC = { 'Late': 'var(--red)', 'At risk': 'var(--amber)', 'On track': 'var(--green)', 'Achieved': 'var(--grey)' };
-  var HT = { 'Late': 'var(--red-t)', 'At risk': 'var(--amber-t)', 'On track': 'var(--green-t)', 'Achieved': 'var(--grey-t)' };
-  var SC = { 'Not started': 'var(--grey)', 'In progress': 'var(--blue)', 'Done': 'var(--green)', 'Delayed': 'var(--amber)', 'Blocked': 'var(--red)' };
-  var ST = { 'Not started': 'var(--grey-t)', 'In progress': 'var(--blue-t)', 'Done': 'var(--green-t)', 'Delayed': 'var(--amber-t)', 'Blocked': 'var(--red-t)' };
-  function status(s) { return '<span class="st" style="color:' + ST[s] + '"><span class="dot" style="background:' + SC[s] + '"></span>' + esc(s) + '</span>'; }
-  function healthChip(h) { return '<span class="chip ' + hcls(h) + '"><span class="dot" style="background:' + HC[h] + '"></span>' + esc(h) + '</span>'; }
-  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2600); }
+  function word(n, lower) { var w = n <= 10 ? WORDS[n] : String(n); return lower && n <= 10 ? w.toLowerCase() : w; }
+  function dueWords(n) { return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n > 0 ? 'in ' + plural(n, 'day') : plural(-n, 'day') + ' ago'; }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
+  function by(f) { return function (a, b) { var x = f(a), y = f(b); return x < y ? -1 : x > y ? 1 : 0; }; }
+  function goalsActive() { return S.data.goals.filter(function (g) { return g.state === 'Active'; }); }
   function tasksOf(gid) { return S.data.tasks.filter(function (t) { return t.goal === gid; }); }
-  function taskById(id) { return S.data.tasks.filter(function (t) { return t.id === id; })[0]; }
-  function goalById(id) { return S.data.goals.filter(function (g) { return g.id === id; })[0]; }
-  function spareText(g) {
-    if (g.daysToSpare === null) return '';
-    if (g.daysToSpare < 0) return plural(-g.daysToSpare, 'day') + ' late';
-    return plural(g.daysToSpare, 'day') + ' to spare';
+  function msOf(gid) { return S.data.milestones.filter(function (m) { return m.goal === gid; }).sort(by(function (m) { return m.due || '9'; })); }
+  function activeIds() { var o = {}; goalsActive().forEach(function (g) { o[g.id] = 1; }); return o; }
+  function attentionList() {
+    var act = activeIds();
+    return S.data.tasks.filter(function (t) { return t.attention && act[t.goal]; })
+      .sort(function (a, b) { return a.attention.rank - b.attention.rank || (a.currentDeadline < b.currentDeadline ? -1 : 1); });
   }
-  function activeGoals() { return S.data.goals.filter(function (g) { return g.state === 'Active'; }); }
   function settings() {
-    var s = S.data.settings || {};
-    return { categories: s.categories || ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'],
-             teams: unique((s.teams || ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy'])
-               .concat(S.data.people.map(function (p) { return p.team; }))) };
+    var st = S.data.settings || {};
+    var teams = uniq((st.teams || []).concat(S.data.people.map(function (p) { return p.team; })));
+    return { areas: st.areas && st.areas.length ? st.areas : ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'], teams: teams };
   }
-  function unique(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
 
-  // ------------------------------------------------------------ data
+  var STATUS_TONE = { 'Done': 'green', 'Approved': 'green', 'In progress': 'blue', 'Waiting': 'violet', 'Not started': 'grey', 'Delayed': 'amber', 'Blocked': 'red', 'Sent back': 'red' };
+  var HEALTH_TONE = { 'On track': 'green', 'At risk': 'amber', 'Off track': 'red', 'Achieved': 'green', 'On hold': 'grey', 'Dropped': 'grey', 'Done': 'green', 'Late': 'red' };
+  var BAR_CLASS = { green: 's-done', blue: 's-prog', violet: 's-appr', grey: 's-todo', amber: 's-late', red: 's-block' };
+  var DOT = { green: 'var(--green)', blue: 'var(--blue)', violet: 'var(--violet)', grey: 'var(--grey)', amber: 'var(--amber)', red: 'var(--red)' };
+  function pill(text, tone, dot) { return '<span class="pill t-' + tone + '">' + (dot ? '<span class="d"></span>' : '') + esc(text) + '</span>'; }
+  function statusPill(t, button) {
+    var tone = STATUS_TONE[t.status] || 'grey';
+    if (!button) return pill(t.status, tone, true);
+    return '<button type="button" class="pill t-' + tone + '" data-act="statusMenu" data-id="' + esc(t.id) + '" aria-label="Status: ' + esc(t.status) + '. Change status"><span class="d"></span>' + esc(t.status) +
+      '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></button>';
+  }
+  function healthPill(h) { return pill(h, HEALTH_TONE[h] || 'grey', true); }
+  var AV = ['#4F46E5', '#0891B2', '#059669', '#D97706', '#DB2777', '#7C3AED', '#2563EB', '#DC2626', '#65A30D', '#0D9488'];
+  function initials(n) { var p = String(n || '?').replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); }
+  function avatar(n, size) { var h = 0; String(n).split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); var s = size ? 'width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * 0.42) + 'px;' : ''; return '<span class="av" style="' + s + 'background:' + AV[h % AV.length] + '" aria-hidden="true">' + esc(initials(n)) + '</span>'; }
+  function who(n) { return n ? '<span class="who">' + avatar(n) + '<span>' + esc(n) + '</span></span>' : '<span class="faint">No owner</span>'; }
+  var ICON = {
+    home: '<path d="M3 8l6-5 6 5v7H3z" stroke-linejoin="round"/>',
+    goal: '<circle cx="9" cy="9" r="6.5"/><circle cx="9" cy="9" r="2.5"/>',
+    tasks: '<path d="M7 5h8M7 9h8M7 13h8"/><path d="M3 5h.01M3 9h.01M3 13h.01" stroke-width="2.4"/>',
+    cal: '<rect x="2.5" y="3.5" width="13" height="12" rx="2"/><path d="M2.5 7.5h13M6 2v3M12 2v3"/>',
+    team: '<circle cx="7" cy="6.5" r="2.8"/><path d="M1.8 15c.8-2.8 2.8-4 5.2-4s4.4 1.2 5.2 4M12.2 3.8a2.6 2.6 0 010 5.2M13.8 11.2c1.2.6 2 1.8 2.4 3.8"/>',
+    plus: '<path d="M9 4v10M4 9h10"/>', flag: '<path d="M4 16V3M4 3h9l-2 3 2 3H4"/>', alert: '<circle cx="9" cy="9" r="7"/><path d="M9 5.5v4M9 12.5h.01"/>',
+    check: '<path d="M4 9.5l3 3 7-7"/>', edit: '<path d="M11.5 3.5l3 3L6 15H3v-3z"/>', x: '<path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/>', arrow: '<path d="M7 4l5 5-5 5"/>',
+    approve: '<path d="M3 9.5l3 3 3-3M9 12.5l6-7"/>', ms: '<path d="M9 2.5l6.5 6.5L9 15.5 2.5 9z"/>', trash: '<path d="M3.5 5h11M7 5V3h4v2M5 5l.8 10h6.4L13 5"/>',
+    left: '<path d="M11 4L6 9l5 5"/>', right: '<path d="M7 4l5 5-5 5"/>', refresh: '<path d="M15 8.5a6 6 0 10-1.8 4.3"/><path d="M15 3v5.5H9.5"/>', lock: '<rect x="3.5" y="8" width="11" height="8" rx="2"/><path d="M6 8V5.5a3 3 0 016 0V8"/>',
+    note: '<path d="M3 3.5h12v8H8l-3.5 3v-3H3z" stroke-linejoin="round"/>', spark: '<path d="M9 2v4M9 12v4M2 9h4M12 9h4M4.5 4.5l2.5 2.5M11 11l2.5 2.5M13.5 4.5L11 7M7 11l-2.5 2.5"/>'
+  };
+  function icon(n, size, extra) { size = size || 18; return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"' + (extra || '') + '>' + ICON[n] + '</svg>'; }
+
+  // ================================================================ data
+  function recompute() {
+    S.data = L.compute(S.base, S.today);
+    M = { t: {}, g: {}, m: {} };
+    S.data.tasks.forEach(function (t) { M.t[t.id] = t; });
+    S.data.goals.forEach(function (g) { M.g[g.id] = g; });
+    S.data.milestones.forEach(function (m) { M.m[m.id] = m; });
+  }
+  function fromServer(d) {
+    S.base = { goals: d.goals || [], milestones: d.milestones || [], tasks: d.tasks || [], people: d.people || [], updates: d.updates || [], settings: d.settings || {} };
+    S.today = d.today; S.loadedAt = new Date();
+  }
   function load() {
     if (DEMO) {
-      if (!S.raw) S.raw = JSON.parse(JSON.stringify(SAMPLE_DATA));
-      S.data = GoalLogic.compute(S.raw, SAMPLE_TODAY);
-      return Promise.resolve();
+      S.base = clone(SAMPLE_DATA); S.today = SAMPLE_TODAY; S.loadedAt = new Date();
+      recompute(); return Promise.resolve();
     }
-    var code = store.getItem(LS.view);
+    var code = store.get(LS.view);
     if (!code) return Promise.reject({ gate: true });
     return fetch(API + '?code=' + encodeURIComponent(code)).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok) { if (j.error === 'wrong-view-code') { store.removeItem(LS.view); throw { gate: true, wrong: true }; } throw new Error(j.error); }
-      S.data = j.data;
+      if (!j.ok) { if (j.error === 'wrong-view-code') { store.del(LS.view); throw { gate: true, wrong: true }; } throw new Error(j.error); }
+      fromServer(j.data); recompute();
     });
   }
-  function call(action, data) {
-    if (DEMO) {
-      try { var res = DemoActions[action](data); S.data = GoalLogic.compute(S.raw, SAMPLE_TODAY); return Promise.resolve(res); }
-      catch (e) { return Promise.reject(e); }
-    }
-    return fetch(API, { method: 'POST', body: JSON.stringify({ passcode: S.passcode, action: action, data: data }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
+  function nowStamp() { var d = new Date(); var p = function (n) { return (n < 10 ? '0' : '') + n; }; return S.today + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+  function post(action, data, passcode) {
+    return fetch(API, { method: 'POST', body: JSON.stringify({ passcode: passcode || S.passcode, who: S.who, action: action, data: data }) })
+      .then(function (r) { return r.json(); });
+  }
+
+  // Save a change: check who is saving, show it at once, then write it to the Sheet in order.
+  var queue = Promise.resolve();
+  function save(action, data) {
+    return unlock().then(function () {
+      var prev = S.base, next = clone(S.base);
+      var result = GoalActions.run(next, action, data, { today: S.today, now: nowStamp(), who: S.who || (DEMO ? 'You' : '') }); // throws on bad input
+      S.base = next; recompute(); refresh();
+      if (DEMO) return result;
+      S.saving++; footer();
+      queue = queue.then(function () { return post(action, data); }).then(function (j) {
         if (!j.ok) {
-          if (j.error === 'wrong-passcode') { setEditing(false); store.removeItem(LS.pass); throw new Error('The edit passcode is wrong or has changed. Turn on Edit mode again.'); }
+          if (j.error === 'wrong-passcode') { S.passcode = ''; store.del(LS.pass); throw new Error('The edit passcode has changed. Save again and enter the new one.'); }
           throw new Error(j.error);
         }
-        S.data = j.data; return j.result;
-      });
+        fromServer(j.data); recompute(); refresh();
+      }).catch(function (e) {
+        S.base = prev; recompute(); refresh();
+        toast('Not saved. ' + (e && e.message ? e.message : 'Check your connection and try again.'), { error: true });
+        return load().then(refresh, function () {});
+      }).then(function () { S.saving--; footer(); });
+      return result;
+    });
+  }
+  function unlock() {
+    if (DEMO || S.passcode) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var d = $('#unlock'), f = $('#unlockForm');
+      f.innerHTML = '<div class="dlg-h"><h2>Unlock editing</h2><p>Changes are saved to the shared Google Sheet, so editing needs the team passcode. You only enter it once on this device.</p></div>' +
+        '<div class="dlg-b"><label class="f">Edit passcode<input type="password" name="pass" autocomplete="current-password" required></label>' +
+        '<label class="f"><span class="fl">Your name <span class="hint">shown next to your updates</span></span><input type="text" name="who" list="dl-who" value="' + esc(S.who) + '" autocomplete="name">' + peopleList('dl-who') + '</label><div class="out"></div></div>' +
+        '<div class="dlg-f"><div class="r"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary" type="submit">Unlock and save</button></div></div>';
+      var done = false;
+      $('[data-x]', f).onclick = function () { d.close(); };
+      d.onclose = function () { if (!done) reject({ cancelled: true }); };
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        var pass = f.elements.pass.value.trim(), name = f.elements.who.value.trim(), out = $('.out', f), btn = $('[type=submit]', f);
+        if (!pass) { out.innerHTML = '<div class="msg err">Enter the passcode.</div>'; return; }
+        if (!name) { out.innerHTML = '<div class="msg err">Add your name so the team knows who made each change.</div>'; return; }
+        btn.disabled = true; btn.textContent = 'Checking…';
+        post('checkPasscode', {}, pass).then(function (j) {
+          if (!j.ok) throw new Error(j.error === 'wrong-passcode' ? 'That passcode did not work. Check with the strategy team.' : j.error);
+          S.passcode = pass; S.who = name; store.set(LS.pass, pass); store.set(LS.who, name);
+          done = true; d.close(); footer(); resolve();
+        }).catch(function (err) { btn.disabled = false; btn.textContent = 'Unlock and save'; out.innerHTML = '<div class="msg err">' + esc(err.message || 'Could not reach the Sheet. Try again.') + '</div>'; });
+      };
+      d.showModal(); f.elements.pass.focus();
+    });
+  }
+  function peopleList(id) {
+    return '<datalist id="' + id + '">' + S.data.people.filter(function (p) { return p.active !== false; }).map(function (p) { return '<option value="' + esc(p.person) + '">' + esc(p.team) + '</option>'; }).join('') + '</datalist>';
   }
 
-  // Local copy of the service's rules, so the sample site can be tried out. Nothing is saved.
-  var DemoActions = (function () {
-    function nextId(rows, pre, w) { var n = 0; rows.forEach(function (r) { var m = String(r.id).match(/(\d+)$/); if (m) n = Math.max(n, +m[1]); }); var s = String(n + 1); while (s.length < w) s = '0' + s; return pre + s; }
-    function need(o, keys) { keys.forEach(function (k) { if (o[k] === undefined || String(o[k]).trim() === '') throw new Error('Missing: ' + k); }); }
-    function person(name, team) {
-      if (!name) return;
-      if (S.raw.people.some(function (p) { return p.person === name; })) return;
-      if (!team) throw new Error('"' + name + '" is new. Pick their team so they can be saved.');
-      S.raw.people.push({ team: team, person: name, role: '', active: true });
-    }
-    function find(rows, id) { var r = rows.filter(function (x) { return x.id === id; })[0]; if (!r) throw new Error('Not found: ' + id); return r; }
-    function newTask(d) {
-      need(d, ['title', 'category', 'team', 'due']); person(d.owner, d.ownerTeam || d.team);
-      var t = { id: nextId(S.raw.tasks, 'T-', 4), goal: d.goal, title: d.title, milestone: !!d.milestone, category: d.category, team: d.team, owner: d.owner || '',
-        supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', end: d.end || '', due: d.due, revisedDue: '',
-        status: 'Not started', delayReason: '', remarks: d.remarks || '', doneOn: '' };
-      S.raw.tasks.push(t); return t;
-    }
-    return {
-      checkPasscode: function () { return 'ok'; },
-      addGoal: function (d) {
-        need(d, ['title', 'target', 'owner']); person(d.owner, d.ownerTeam);
-        var id = nextId(S.raw.goals, 'G-', 2);
-        S.raw.goals.push({ id: id, title: d.title, doneMeans: d.doneMeans || '', target: d.target, owner: d.owner, state: 'Active' });
-        var team = (S.raw.people.filter(function (p) { return p.person === d.owner; })[0] || {}).team || 'Strategy';
-        newTask({ goal: id, title: d.finalMilestone || 'Goal achieved', milestone: true, category: 'Operations', team: team, owner: d.owner, start: d.target, end: d.target, due: d.target });
-        return id;
-      },
-      updateGoal: function (d) { var g = find(S.raw.goals, d.id); ['title', 'doneMeans', 'target', 'owner', 'state'].forEach(function (k) { if (d[k] !== undefined) g[k] = d[k]; }); person(g.owner, d.ownerTeam); return g.id; },
-      removeGoal: function (d) {
-        if (S.raw.tasks.some(function (t) { return t.goal === d.id && t.status !== 'Not started'; })) throw new Error('This goal has work that has started or is done. Set its state to Dropped instead, so the record is kept.');
-        S.raw.tasks = S.raw.tasks.filter(function (t) { return t.goal !== d.id; }); S.raw.goals = S.raw.goals.filter(function (g) { return g.id !== d.id; }); return d.id;
-      },
-      addTask: function (d) { var t = newTask(d); if (d.beforeTaskId) { var n = find(S.raw.tasks, d.beforeTaskId); if (n.dependsOn.indexOf(t.id) < 0) n.dependsOn.push(t.id); } return t.id; },
-      updateTask: function (d) {
-        var t = find(S.raw.tasks, d.id);
-        ['title', 'milestone', 'category', 'team', 'owner', 'supportingTeams', 'dependsOn', 'start', 'end', 'due', 'remarks'].forEach(function (k) { if (d[k] !== undefined) t[k] = d[k]; });
-        need(t, ['title', 'category', 'team', 'due']); person(t.owner, d.ownerTeam || t.team); return t.id;
-      },
-      updateStatus: function (d) {
-        var t = find(S.raw.tasks, d.id);
-        if (d.status === 'Delayed' && (!d.revisedDue || !d.delayReason)) throw new Error('Delayed needs a revised due date and a delay reason.');
-        if (d.status === 'Blocked' && !d.delayReason) throw new Error('Blocked needs a delay reason.');
-        t.status = d.status; if (d.revisedDue !== undefined) t.revisedDue = d.revisedDue; if (d.delayReason !== undefined) t.delayReason = d.delayReason;
-        if (d.remarks !== undefined) t.remarks = d.remarks; t.doneOn = d.status === 'Done' ? (d.doneOn || SAMPLE_TODAY) : ''; return t.id;
-      },
-      removeTask: function (d) {
-        var t = find(S.raw.tasks, d.id); if (t.status !== 'Not started') throw new Error('Only Not started tasks can be removed. Done or started work is kept.');
-        S.raw.tasks = S.raw.tasks.filter(function (x) { return x.id !== t.id; });
-        S.raw.tasks.forEach(function (x) { x.dependsOn = x.dependsOn.filter(function (i) { return i !== t.id; }); }); return t.id;
-      }
-    };
-  })();
-
-  // ------------------------------------------------------------ chrome
-  function chrome() {
-    $('#asof').textContent = S.data ? 'Data as of ' + dayName(S.data.today).slice(0, 3) + ' ' + fmt(S.data.today) : '';
-    var et = $('#editToggle');
-    et.textContent = S.editing ? 'Leave edit mode' : 'Edit mode';
-    et.classList.toggle('on', S.editing);
-    $('#banner').innerHTML = DEMO ? '<div class="note"><div class="wrap">This is sample data, as of 19-Mar-2027. Changes you make here are not saved. Connect the Google Sheet to go live.</div></div>' : '';
-    var r = route();
-    document.querySelectorAll('[data-nav]').forEach(function (a) { a.classList.toggle('on', (r.name === 'team' ? 'team' : 'goals') === a.dataset.nav); });
-  }
+  // ================================================================ chrome: nav, footer, banner, toast
   function route() {
-    var h = location.hash.replace(/^#\/?/, '').split('/');
-    if (h[0] === 'goal' && h[1]) return { name: 'goal', id: decodeURIComponent(h[1]) };
-    if (h[0] === 'team') return { name: 'team', team: h[1] ? decodeURIComponent(h[1]) : '' };
-    if (h[0] === 'past') return { name: 'past' };
-    return { name: 'home' };
+    var h = (location.hash || '#/').replace(/^#\/?/, ''), q = '';
+    if (h.indexOf('?') >= 0) { q = h.slice(h.indexOf('?') + 1); h = h.slice(0, h.indexOf('?')); }
+    var p = h.split('/').map(decodeURIComponent);
+    var params = {}; q.split('&').forEach(function (kv) { if (kv) { var a = kv.split('='); params[a[0]] = decodeURIComponent(a[1] || ''); } });
+    if (p[0] === 'goal' && p[1]) return { name: 'goal', id: p[1], tab: p[2] || 'plan', key: 'goal/' + p[1] + '/' + (p[2] || 'plan') };
+    if (p[0] === 'goals') return { name: 'goals', tab: p[1] || 'active', key: 'goals/' + (p[1] || '') };
+    if (p[0] === 'tasks') return { name: 'tasks', params: params, key: 'tasks' };
+    if (p[0] === 'calendar') return { name: 'calendar', month: p[1] || '', key: 'calendar/' + (p[1] || '') };
+    if (p[0] === 'teams') return { name: 'teams', key: 'teams' };
+    if (p[0] === 'team' && p[1]) return { name: 'team', team: p[1], key: 'team/' + p[1] };
+    return { name: 'home', key: 'home' };
   }
-  function render() {
-    chrome();
-    if (!S.data) return;
-    var r = route(), html;
-    if (r.name === 'goal') html = viewGoal(r.id);
-    else if (r.name === 'team') html = viewTeam(r.team);
-    else if (r.name === 'past') html = viewPast();
-    else html = viewHome();
-    app.innerHTML = html;
-    if (r.name === 'goal') drawRoute(r.id);
-    if (r.name === 'home') drawBoard();
+  function nav() {
+    var r = route(), n = attentionList().length;
+    var on = { home: 'home', goals: 'goals', goal: 'goals', tasks: 'tasks', calendar: 'calendar', teams: 'teams', team: 'teams' }[r.name];
+    var items = [['home', '#/', 'Overview', 'home'], ['goals', '#/goals', 'Goals', 'goal'], ['tasks', '#/tasks', 'Tasks', 'tasks'], ['calendar', '#/calendar', 'Calendar', 'cal'], ['teams', '#/teams', 'Teams', 'team']];
+    $('#nav').innerHTML = items.map(function (it) {
+      return '<a href="' + it[1] + '" class="' + (on === it[0] ? 'on' : '') + '"' + (on === it[0] ? ' aria-current="page"' : '') + '>' + icon(it[3]) + it[2] +
+        (it[0] === 'tasks' && n ? '<span class="count" title="' + plural(n, 'task') + ' need attention">' + n + '</span>' : '') + '</a>';
+    }).join('');
   }
-  function setEditing(on) { S.editing = on; if (on) store.setItem(LS.edit, '1'); else store.removeItem(LS.edit); render(); }
+  function footer() {
+    var f = $('#sideFoot'); if (!S.data) { f.innerHTML = ''; return; }
+    var state = S.saving ? '<span class="save-state busy"><span class="dot"></span>Saving to the Sheet…</span>' : DEMO ? '<span class="save-state"><span class="dot" style="background:var(--amber)"></span>Sample data</span>' : '<span class="save-state"><span class="dot"></span>All changes saved</span>';
+    f.innerHTML = state + '<span>FY 2027-28 · As of ' + esc(fmtS(S.today)) + '</span>' +
+      (DEMO ? '<button type="button" data-act="resetDemo">Reset the sample data</button>' : '<button type="button" data-act="reload">Refresh now</button>') +
+      (!DEMO && S.passcode ? '<button type="button" data-act="lock">Lock editing on this device</button>' : '');
+  }
+  function banner() {
+    $('#banner').innerHTML = DEMO ? '<div class="banner"><b>You are looking at sample data.</b> Try anything: changes stay in this tab and are not saved. Connect the Google Sheet to go live.</div>' : '';
+  }
+  var toastTimer;
+  function toast(msg, opts) {
+    opts = opts || {};
+    var t = $('#toast');
+    t.className = opts.error ? 'err' : '';
+    t.innerHTML = '<span>' + esc(msg) + '</span>' + (opts.undo ? '<button type="button" id="undoBtn">Undo</button>' : '');
+    if (opts.undo) $('#undoBtn').onclick = function () { clearTimeout(toastTimer); t.classList.remove('on'); opts.undo(); };
+    requestAnimationFrame(function () { t.classList.add('on'); });
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('on'); }, opts.undo ? 6000 : opts.error ? 7000 : 3200);
+  }
 
-  // ------------------------------------------------------------ HOME
-  function rankedBlockers() {
-    var rank = { 'Late': 0, 'At risk': 1, 'On track': 2 };
-    return activeGoals().filter(function (g) { return g.holdupId; }).sort(function (a, b) {
-      return (rank[a.health] - rank[b.health]) || ((a.daysToSpare || 0) - (b.daysToSpare || 0));
-    });
+  // ================================================================ render
+  function render() {
+    if (!S.data) return;
+    var r = route(), fresh = r.key !== S.lastRoute;
+    // keep what someone is typing when the page redraws after a save
+    var ae = document.activeElement, keep = ae && ae.id && app.contains(ae) ? { id: ae.id, v: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null;
+    var html;
+    try {
+      html = r.name === 'goal' ? viewGoal(r) : r.name === 'goals' ? viewGoals(r) : r.name === 'tasks' ? viewTasks(r) :
+        r.name === 'calendar' ? viewCalendar(r) : r.name === 'teams' ? viewTeams() : r.name === 'team' ? viewTeam(r.team) : viewHome();
+    } catch (e) { console.error(e); html = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="actions"><a class="btn" href="#/">Go to Overview</a></div></div>'; }
+    app.innerHTML = html;
+    if (fresh) { app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter'); S.lastRoute = r.key; window.scrollTo(0, 0); }
+    if (keep) { var el = document.getElementById(keep.id); if (el) { el.value = keep.v; el.focus(); try { el.setSelectionRange(keep.s, keep.e); } catch (x) {} } }
+    nav(); footer();
+    document.title = (r.name === 'goal' && M.g[r.id] ? M.g[r.id].title + ' · ' : '') + 'Goal Tracker';
   }
-  function headline(goals) {
-    if (!goals.length) return 'No active goals yet.';
-    var bits = [];
-    goals.forEach(function (g) {
-      if (g.health === 'Late') bits.push(g.daysToSpare < 0 ? g.title + ' will miss its date by ' + plural(-g.daysToSpare, 'day') + '.' : g.title + ' is past its target date with work still open.');
-      else if (g.health === 'At risk') bits.push(g.title + (g.daysToSpare === 0 ? ' has no room left.' : ' is at risk, with ' + spareText(g) + '.'));
-    });
-    if (!bits.length) return 'All ' + plural(goals.length, 'active goal') + ' are on track.';
-    var n = rankedBlockers().length;
-    if (n) bits.push(n === 1 ? 'One blocker decides it.' : (n === 2 ? 'Two blockers decide both.' : n + ' blockers decide them.'));
-    return bits.join(' ');
+  function refresh() { render(); renderPanel(); }
+
+  // ---------------------------------------------------------------- Overview
+  function greeting() { var h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; }
+  function summary(goals, att) {
+    if (!goals.length) return 'No goals yet. Create your first one to start planning the year.';
+    var off = goals.filter(function (g) { return g.health === 'Off track'; }).length, risk = goals.filter(function (g) { return g.health === 'At risk'; }).length;
+    var s = word(goals.length) + ' goal' + (goals.length === 1 ? '' : 's') + ' in flight';
+    if (!off && !risk) s += goals.length === 1 ? ', on track.' : ', all on track.';
+    else s += '. ' + [off ? word(off) + ' ' + (off === 1 ? 'is' : 'are') + ' off track' : '', risk ? word(risk, !!off) + ' ' + (risk === 1 ? 'is' : 'are') + ' at risk' : ''].filter(Boolean).join(' and ') + '.';
+    s += att ? ' ' + word(att) + ' task' + (att === 1 ? ' needs' : 's need') + ' attention.' : ' Nothing needs attention right now.';
+    return s;
   }
   function viewHome() {
-    var goals = activeGoals();
-    var c = { 'Late': 0, 'At risk': 0, 'On track': 0 };
-    goals.forEach(function (g) { if (c[g.health] !== undefined) c[g.health]++; });
-    var out = '<div class="lbl">' + dayName(S.data.today) + ' ' + fmt(S.data.today) + ' · ' + plural(goals.length, 'active goal') + '</div>';
-    out += '<h1 class="hero">' + esc(headline(goals)) + '</h1>';
-    out += '<div class="chips">' + ['Late', 'At risk', 'On track'].filter(function (h) { return c[h]; }).map(function (h) { return '<span class="chip ' + hcls(h) + '">' + c[h] + ' ' + h + '</span>'; }).join('') +
-      (S.editing ? '<button class="btn primary" data-act="addGoal" type="button">Add goal</button>' : '') + '</div>';
-    if (!goals.length) return out + '<div class="card empty section">No active goals. ' + (S.editing ? 'Use Add goal to start one.' : 'The strategy team adds them in Edit mode.') + '</div>' + pastLink();
-    out += '<section class="card board section"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px">' +
-      '<div><h2 class="sec">Where each goal stands</h2><p class="sub">Each line runs from the goal\'s first task to its target date. Nearest deadline first.</p></div>' +
-      '<div class="legend"><span><span class="dot" style="width:12px;height:12px;background:var(--green)"></span>Done</span>' +
-      '<span><span class="dot" style="width:12px;height:12px;border:2px solid var(--grey)"></span>To do</span>' +
-      '<span><span class="dot" style="width:14px;height:14px;border:4px solid var(--red)"></span>Blocker</span>' +
-      '<span><span style="width:16px;height:4px;background:var(--red)"></span>Time lost</span>' +
-      '<span><span style="width:3px;height:14px;background:var(--ink)"></span>Target</span>' +
-      '<span><span class="hatch" style="width:16px;height:10px"></span>Past target</span></div></div>' +
-      '<div class="scroll"><div id="board" class="lanes"></div></div></section>';
-    var bl = rankedBlockers();
-    out += '<section class="section" style="margin-top:36px"><h2 class="sec">Critical blockers, in the order to clear them</h2>' +
-      '<p class="sub">A blocker is the most overdue unfinished task standing between a goal and its date.</p>';
-    if (!bl.length) out += '<div class="card empty" style="margin-top:16px">No blockers. Every goal\'s open work is on time.</div>';
-    else out += '<div class="blockers">' + bl.map(blockerCard).join('') + '</div>';
-    var clear = goals.filter(function (g) { return !g.holdupId; });
-    if (clear.length && bl.length) out += '<p class="muted" style="margin-top:16px;font-size:15px">No blockers on ' + clear.map(function (g) {
-      return esc(g.title) + (g.nextMilestone ? ' (next: ' + esc(g.nextMilestone.title) + ', ' + fmt(g.nextMilestone.due) + ')' : '');
-    }).join(' or ') + '.</p>';
-    return out + '</section>' + pastLink();
+    var goals = goalsActive(), att = attentionList();
+    var name = S.who ? S.who.split(' ')[0] : '';
+    var out = '<div class="page-head"><div><div class="eyebrow">' + esc(longDate(S.today)) + '</div><h1 class="title" style="margin-top:4px">' + greeting() + (name ? ', ' + esc(name) : '') + '</h1>' +
+      '<p class="lede">' + esc(summary(goals, att.length)) + '</p></div>' +
+      '<div class="actions"><button class="btn" type="button" data-act="newGoal">' + icon('plus', 16) + 'Create goal</button></div></div>';
+    if (!goals.length) return out + welcome();
+    var c = { on: 0, risk: 0, off: 0 }; goals.forEach(function (g) { if (g.health === 'On track') c.on++; else if (g.health === 'At risk') c.risk++; else if (g.health === 'Off track') c.off++; });
+    var appr = S.data.tasks.filter(function (t) { return t.type === 'Approval' && t.status === 'Waiting' && activeIds()[t.goal]; }).length;
+    out += '<div class="stats stagger">' +
+      stat('#/goals', 'On track', c.on, c.on === goals.length ? 'Every goal' : 'of ' + plural(goals.length, 'goal'), '') +
+      stat('#/goals', 'At risk', c.risk, 'Late or blocked work inside', c.risk ? 'color:var(--amber)' : '') +
+      stat('#/goals', 'Off track', c.off, 'Forecast past the target', c.off ? 'color:var(--red)' : '') +
+      stat('#/tasks?f=approvals', 'Waiting on approval', appr, appr ? 'Sign-offs in progress' : 'Nothing waiting', appr ? 'color:var(--violet)' : '') + '</div>';
+    out += '<div class="cols section"><section><div class="sec-head"><h2 class="sec">Goals</h2><a href="#/goals" class="muted">Nearest deadline first · See all</a></div><div class="stagger" style="display:flex;flex-direction:column;gap:12px">' +
+      goals.map(goalCard).join('') + '</div></section>' +
+      '<div style="display:flex;flex-direction:column;gap:20px"><section class="card pad"><div class="sec-head" style="margin-bottom:4px"><h2 class="sec">Needs attention</h2>' + (att.length ? '<a href="#/tasks?f=attention" class="muted">See all ' + att.length + '</a>' : '') + '</div>' +
+      '<p class="muted" style="margin:0 0 6px;font-size:13px">Blocked, late or waiting on someone. Clear these first.</p>' +
+      (att.length ? att.slice(0, 6).map(attRow).join('') : '<div class="empty-mini">' + icon('check', 18, ' style="color:var(--green)"') + 'All clear. Nothing is late, blocked or waiting.</div>') + '</section>' +
+      comingUp() + latest(null, 5) + '</div></div>';
+    return out;
   }
-  function pastLink() {
-    var n = S.data.goals.filter(function (g) { return g.state !== 'Active'; }).length;
-    return n ? '<p style="margin-top:28px;font-size:15px"><a href="#/past">' + plural(n, 'goal') + ' achieved, on hold or dropped</a></p>' : '';
+  function stat(href, k, v, s, style) { return '<a class="card stat lift" href="' + href + '"><span class="k">' + esc(k) + '</span><span class="v num" style="' + style + '">' + v + '</span><span class="s">' + esc(s) + '</span></a>'; }
+  function welcome() {
+    return '<div class="card section"><div class="empty"><div class="art">' + icon('goal', 28) + '</div><h3>Plan the year, one goal at a time</h3>' +
+      '<p>Start with an outcome and a date. Then work backwards: the milestones that must land first, and the tasks behind each one.</p>' +
+      '<div class="actions"><button class="btn primary" type="button" data-act="newGoal">' + icon('plus', 16) + 'Create your first goal</button></div>' +
+      '<div class="steps3"><div class="card"><div class="n">1</div><b>Set the goal</b><p>What you want to achieve, by when, and who owns it.</p></div>' +
+      '<div class="card"><div class="n">2</div><b>Add milestones</b><p>The checkpoints that have to land before the date.</p></div>' +
+      '<div class="card"><div class="n">3</div><b>Assign tasks</b><p>One owner and one due date each. Approvals are tasks too.</p></div></div></div></div>';
   }
-  function blockerCard(g, i) {
-    var t = taskById(g.holdupId);
-    var last = tasksOf(g.id).filter(function (x) { return x.status !== 'Done'; }).sort(function (a, b) { return a.currentDeadline < b.currentDeadline ? 1 : -1; })[0];
-    var effect;
-    if (g.daysToSpare !== null && g.daysToSpare < 0) effect = esc(last ? last.title : 'The goal') + ' now lands on ' + fmt(g.plannedFinish) + ', ' + plural(-g.daysToSpare, 'day') + ' after the ' + fmt(g.target) + ' target.';
-    else {
-      effect = g.holdupWaiting ? plural(g.holdupWaiting, 'task') + (g.holdupWaiting === 1 ? ' waits' : ' wait') + ' on it' + (last && last.id !== t.id ? ', ending with ' + esc(last.title) : '') + '. ' : '';
-      effect += 'The plan has ' + plural(Math.max(g.daysToSpare || 0, 0), 'day') + ' to spare' + ((g.daysToSpare || 0) <= 0 ? ', so any further delay moves the finish.' : '.');
-    }
-    var ask;
-    var nextDep = t.dependents.map(taskById).filter(Boolean).sort(function (a, b) { return a.currentDeadline < b.currentDeadline ? -1 : 1; })[0];
-    if (t.status === 'Blocked') ask = 'Clear what is stopping it' + (t.delayReason ? ': ' + esc(t.delayReason) : '') + '.';
-    else if (t.overdueBy > 0) ask = 'Get it done' + (nextDep ? ' before ' + fmt(nextDep.currentDeadline) + ', when ' + esc(nextDep.title) + ' is due.' : ' this week, or agree a new date.');
-    else if (g.daysToSpare < 0) ask = 'Agree a recovery plan with ' + esc(t.owner || t.team) + ' this week, or move the target.';
-    else ask = 'Hold ' + esc(t.owner || t.team) + ' to the revised date, ' + fmt(t.currentDeadline) + '.';
-    return '<article class="card blocker"><div style="display:flex;align-items:center;gap:12px"><span class="num">' + (i + 1) + '</span><a class="lbl" href="#/goal/' + encodeURIComponent(g.id) + '" style="text-decoration:none">' + esc(g.title) + '</a></div>' +
-      '<div><div style="font-family:var(--head);font-size:24px;font-weight:700;line-height:1.2">' + esc(t.title) + '</div>' +
-      '<div style="margin-top:4px"><strong style="color:var(--red-t)">' + esc(t.lateText) + '</strong> · ' + esc(t.team) + (t.owner ? ' (' + esc(t.owner) + ')' : '') + '</div>' +
-      (t.delayReason ? '<div class="muted small" style="margin-top:2px">Reason: ' + esc(t.delayReason) + '</div>' : '') + '</div>' +
-      '<div class="kv"><span class="lbl" style="padding-top:2px">Effect</span><span>' + effect + '</span><span class="lbl" style="padding-top:2px">Ask</span><span style="font-weight:600">' + ask + '</span></div></article>';
+  function goalCard(g) {
+    var line;
+    var hold = g.holdupId && M.t[g.holdupId], next = g.nextTaskId && M.t[g.nextTaskId];
+    if (g.state !== 'Active') line = '<div class="callout">' + (g.state === 'Achieved' ? icon('check', 15, ' style="color:var(--green)"') + 'Achieved' : esc(g.state)) + ' · target was ' + esc(fmt(g.target)) + '</div>';
+    else if (hold) line = '<div class="callout red">' + icon('alert', 15) + '<span><b>Holding things up:</b> ' + esc(hold.title) + ', ' + esc(hold.lateText.toLowerCase()) + '</span></div>';
+    else if (next) line = '<div class="callout">' + icon('arrow', 15, ' style="color:var(--accent)"') + '<span><b>Next:</b> ' + esc(next.title) + ', due ' + esc(dueWords(next.daysLeft)) + '</span></div>';
+    else line = '<div class="callout muted">' + icon('plus', 15) + 'No tasks yet. Open the goal to plan it.</div>';
+    var left = g.state !== 'Active' ? '' : g.daysLeft >= 0 ? plural(g.daysLeft, 'day') + ' left' : plural(-g.daysLeft, 'day') + ' past target';
+    return '<a class="card goal-card lift" href="#/goal/' + encodeURIComponent(g.id) + '"><div class="top"><div style="min-width:0"><h3>' + esc(g.title) + '</h3>' +
+      '<div class="meta">' + (g.area ? '<span>' + esc(g.area) + '</span>' : '') + '<span>' + avatar(g.owner, 18) + esc(g.owner) + '</span><span>Due ' + esc(fmtS(g.target)) + (left ? ' · ' + left : '') + '</span></div></div>' + healthPill(g.health) + '</div>' +
+      '<div class="prog"><div class="bar' + (g.health === 'Achieved' ? ' green' : '') + '"><i style="width:' + g.pct + '%"></i></div><span class="num">' + g.doneCount + ' of ' + g.total + ' tasks</span></div>' + line + '</a>';
   }
-  function drawBoard() {
-    var el = $('#board'); if (!el) return;
-    var goals = activeGoals(), today = S.data.today;
-    var lo = today, hi = today;
-    goals.forEach(function (g) { var gt = tasksOf(g.id); gt.forEach(function (t) { var s = t.start || t.due; if (s && s < lo) lo = s; }); [g.target, g.plannedFinish].forEach(function (d) { if (d && d > hi) hi = d; }); });
-    lo = addDays(lo.slice(0, 8) + '01', 0); hi = addDays(hi, 12);
-    var span = Math.max(diff(hi, lo), 30);
-    function P(d) { return (diff(d, lo) / span * 100).toFixed(2) + '%'; }
-    var ticks = '', grid = '';
-    var p = parts(lo), m = p.m, y = p.y;
-    for (var i = 0; i < 40; i++) {
-      var d = y + '-' + (m < 10 ? '0' : '') + m + '-01'; if (d > hi) break;
-      if (d >= lo) { ticks += '<div class="abs small" style="left:' + P(d) + ';top:0;font-weight:600;color:var(--muted);padding-left:6px;border-left:1px solid var(--line);height:18px;font-size:12px">' + MON[m - 1] + (m === 1 ? ' ' + y : '') + '</div>'; grid += '<div class="abs" style="left:' + P(d) + ';top:0;bottom:0;border-left:1px solid #F0F2F5"></div>'; }
-      m++; if (m > 12) { m = 1; y++; }
-    }
-    var lanes = goals.map(function (g) {
-      var gt = tasksOf(g.id), hold = g.holdupId ? taskById(g.holdupId) : null;
-      var start = gt.map(function (t) { return t.start || t.due; }).filter(Boolean).sort()[0] || today;
-      var doneX = gt.filter(function (t) { return t.status === 'Done'; }).map(function (t) { return t.doneOn || t.due; }).sort().pop();
-      var e = '';
-      var bar = function (a, b, color, h) { if (!a || !b || b <= a) return ''; h = h || 4; return '<div class="abs" style="left:' + P(a) + ';width:calc(' + P(b) + ' - ' + P(a) + ');top:50%;height:' + h + 'px;margin-top:-' + (h / 2) + 'px;background:' + color + ';border-radius:2px"></div>'; };
-      e += bar(start, g.target > g.plannedFinish ? g.target : g.target, 'var(--line)');
-      if (g.plannedFinish > g.target) e += bar(g.target, g.plannedFinish, 'var(--line)');
-      e += bar(start, doneX, 'var(--green)');
-      if (hold && hold.due < today) e += bar(doneX && doneX > hold.due ? doneX : (doneX || hold.due), today, 'var(--red)');
-      if (g.plannedFinish > g.target) e += '<div class="abs hatch" style="left:' + P(g.target) + ';width:calc(' + P(g.plannedFinish) + ' - ' + P(g.target) + ');top:50%;height:10px;margin-top:-5px;border-radius:2px"></div>';
-      e += '<div class="abs" style="left:' + P(start) + ';top:50%;width:2px;height:12px;margin-top:-6px;background:var(--muted)"></div>';
-      gt.forEach(function (t) {
-        var x = t.status === 'Done' ? (t.doneOn || t.due) : t.currentDeadline; if (!x) return;
-        var s = t.id === g.holdupId ? 'width:20px;height:20px;background:#fff;border:5px solid var(--red);z-index:2'
-          : t.status === 'Done' ? 'width:12px;height:12px;background:var(--green);border:2px solid #fff' : 'width:12px;height:12px;background:#fff;border:2px solid var(--grey)';
-        e += '<a class="abs" href="#/goal/' + encodeURIComponent(g.id) + '" title="' + esc(t.title + ' · ' + t.status + ' · ' + fmt(x)) + '" style="left:' + P(x) + ';top:50%;transform:translate(-50%,-50%);border-radius:50%;' + s + '"></a>';
-      });
-      e += '<div class="abs" style="left:' + P(g.target) + ';top:10px;bottom:22px;width:3px;margin-left:-1px;background:var(--ink);border-radius:2px"></div>';
-      e += '<div class="abs" style="left:' + P(g.target) + ';bottom:-2px;transform:translateX(-50%);font-size:12px;font-weight:600;white-space:nowrap">' + fmtS(g.target) + '</div>';
-      if (g.plannedFinish > g.target) e += '<div class="abs" style="left:' + P(g.plannedFinish) + ';top:-2px;transform:translateX(-30%);font-size:12px;font-weight:700;color:var(--red-t);white-space:nowrap">Plan ' + fmtS(g.plannedFinish) + '</div>';
-      return '<div class="lane"><div><a class="lane-name" href="#/goal/' + encodeURIComponent(g.id) + '">' + esc(g.title) + '</a><div class="muted" style="font-size:14px">' + esc(g.ownerLabel) + '</div></div>' +
-        '<div class="track">' + e + '</div>' +
-        '<div><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:' + HC[g.health] + '"></span><span style="font-weight:700;color:' + HT[g.health] + '">' + esc(g.health) + '</span></div>' +
-        '<div class="verdict">' + spareText(g) + '</div><div class="muted small">' + g.done + ' of ' + g.total + ' done · ' + (g.daysLeft >= 0 ? plural(g.daysLeft, 'day') + ' left' : plural(-g.daysLeft, 'day') + ' past target') + '</div></div></div>';
+  function attRow(t) {
+    var g = M.g[t.goal];
+    return '<button type="button" class="att" data-panel="' + esc(t.id) + '">' + pill(t.attention.badge, t.attention.tone) +
+      '<span style="min-width:0"><span class="t">' + esc(t.title) + '</span><span class="w">' + esc([t.attention.why, t.owner, g ? g.title : ''].filter(Boolean).join(' · ')) + '</span></span></button>';
+  }
+  function comingUp() {
+    var act = activeIds(), end = L.addDays(S.today, 30), items = [];
+    S.data.milestones.forEach(function (m) { if (act[m.goal] && !m.done && m.due >= S.today && m.due <= end) items.push({ d: m.due, kind: 'ms', title: m.title, sub: M.g[m.goal].title, href: '#/goal/' + m.goal }); });
+    goalsActive().forEach(function (g) { if (g.target >= S.today && g.target <= end) items.push({ d: g.target, kind: 'goal', title: g.title, sub: 'Goal target date', href: '#/goal/' + g.id }); });
+    items.sort(by(function (x) { return x.d; }));
+    return '<section class="card pad"><div class="sec-head" style="margin-bottom:6px"><h2 class="sec">Coming up</h2><a class="muted" href="#/calendar">Calendar</a></div>' +
+      (items.length ? items.slice(0, 5).map(function (x) {
+        var p = parts(x.d);
+        return '<a class="att" href="' + x.href + '" style="align-items:center"><span style="width:44px;flex:none;text-align:center;border:1px solid var(--line);border-radius:10px;padding:4px 0;line-height:1.15"><span style="display:block;font-size:10.5px;font-weight:700;color:var(--red-ink);text-transform:uppercase">' + MON[p.m - 1] + '</span><span style="display:block;font-size:16px;font-weight:700;color:var(--ink)">' + p.d + '</span></span>' +
+          '<span style="min-width:0"><span class="t">' + (x.kind === 'goal' ? icon('flag', 13) + ' ' : '') + esc(x.title) + '</span><span class="w">' + esc(x.sub) + ' · ' + esc(dueWords(L.diff(x.d, S.today))) + '</span></span></a>';
+      }).join('') : '<div class="empty-mini">No milestones in the next 30 days.</div>') + '</section>';
+  }
+  function whenText(at) {
+    if (!at) return ''; var d = at.slice(0, 10), t = at.slice(11, 16), n = L.diff(S.today, d);
+    return n === 0 ? 'Today' + (t ? ' at ' + t : '') : n === 1 ? 'Yesterday' + (t ? ' at ' + t : '') : n < 7 ? plural(n, 'day') + ' ago' : fmt(d);
+  }
+  function latest(goalId, limit, itemId) {
+    var list = S.data.updates.filter(function (u) { return (!goalId || u.goal === goalId) && (!itemId || u.item === itemId); });
+    var rows = list.slice(0, limit || 50).map(function (u) {
+      var link = !goalId && M.g[u.goal] ? ' · <a href="#/goal/' + esc(u.goal) + '/activity">' + esc(M.g[u.goal].title) + '</a>' : '';
+      var item = !itemId && u.item && M.t[u.item] ? ' · <a href="#" data-panel="' + esc(u.item) + '">' + esc(M.t[u.item].title) + '</a>' : '';
+      return '<div class="feed-item">' + avatar(u.who || '?', 28) + '<div class="body"><div class="line"><b>' + esc(u.who || 'Someone') + '</b> ' + esc(u.text) + '</div><div class="when">' + esc(whenText(u.at)) + (goalId ? item : link) + '</div></div></div>';
     }).join('');
-    el.innerHTML = '<div class="lane" style="border:none;padding:0"><div></div><div class="track" style="height:22px">' + ticks + '</div><div class="lbl" style="padding-top:2px">Will we make it?</div></div>' +
-      '<div style="position:relative"><div class="abs" style="top:0;bottom:0;left:314px;right:214px;pointer-events:none">' + grid +
-      '<div class="abs" style="left:' + P(today) + ';top:-8px;bottom:0;border-left:2px dashed var(--ink)"></div></div>' + lanes + '</div>' +
-      '<div class="lane" style="border:none;padding:0"><div></div><div class="track" style="height:30px"><div class="abs" style="left:' + P(today) + ';top:6px;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;white-space:nowrap">Today ' + fmtS(today) + '</div></div><div></div></div>';
+    if (goalId || itemId) return rows ? '<div class="feed">' + rows + '</div>' : '<div class="empty-mini">' + icon('note', 18) + 'No updates yet. Changes and notes will show here.</div>';
+    return '<section class="card pad"><div class="sec-head" style="margin-bottom:4px"><h2 class="sec">Latest updates</h2></div>' + (rows ? '<div class="feed">' + rows + '</div>' : '<div class="empty-mini">No updates yet.</div>') + '</section>';
   }
 
-  // ------------------------------------------------------------ GOAL PAGE
-  function viewGoal(id) {
-    var g = goalById(id);
-    if (!g) return '<div class="card empty">Goal not found. <a href="#/">Back to goals</a></div>';
-    var gt = tasksOf(id), hold = g.holdupId ? taskById(g.holdupId) : null;
-    var out = '<nav class="muted" style="font-size:14px"><a href="#/" class="muted">Goals</a> / ' + esc(g.id) + '</nav>';
-    out += '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:8px"><div><h1 class="page">' + esc(g.title) + '</h1>' +
-      '<p style="margin:8px 0 0;font-size:17px;color:#2B3341">' + (g.doneMeans ? 'Done means: ' + esc(g.doneMeans) + ' · ' : '') + 'Owner ' + esc(g.ownerLabel) + ' · Target ' + fmt(g.target) + (g.state !== 'Active' ? ' · ' + esc(g.state) : '') + '</p></div>' +
-      '<div class="toolbar">' + healthChip(g.health) + (S.editing ? '<button class="btn" type="button" data-act="editGoal" data-id="' + esc(g.id) + '">Edit goal</button><button class="btn primary" type="button" data-act="addTask" data-goal="' + esc(g.id) + '">Add task</button>' : '') + '</div></div>';
-    // three answers
-    var big1, sub1, col1;
-    if (g.health === 'Achieved') { big1 = 'Achieved'; sub1 = 'All work is done.'; col1 = 'var(--green-t)'; }
-    else if (g.daysToSpare < 0) { big1 = 'Not on this plan'; sub1 = 'Planned finish ' + fmt(g.plannedFinish) + ', ' + plural(-g.daysToSpare, 'day') + ' after the target. ' + daysLeftText(g) + '.'; col1 = 'var(--red-t)'; }
-    else if (g.daysToSpare === 0) { big1 = 'Only just'; sub1 = 'Planned finish ' + fmt(g.plannedFinish) + ', the target day itself. 0 days to spare, ' + daysLeftText(g).toLowerCase() + '.'; col1 = 'var(--amber-t)'; }
-    else { big1 = g.health === 'At risk' ? 'Yes, if the holdup clears' : 'Yes'; sub1 = 'Planned finish ' + fmt(g.plannedFinish) + ', ' + spareText(g) + '. ' + daysLeftText(g) + '.'; col1 = HT[g.health]; }
-    var inprog = gt.filter(function (t) { return !t.critical && t.status === 'In progress'; }).map(function (t) { return t.title.toLowerCase(); });
-    var where = g.stepIndex > g.stepCount ? 'All steps done' : 'Step ' + g.stepIndex + ' of ' + g.stepCount;
-    var whereSub = 'On the critical path. ' + g.progress + (inprog.length ? '; ' + inprog.slice(0, 2).join(' and ') + (inprog.length > 2 ? ' and more' : '') + ' in progress' : '') + '.';
-    out += '<div class="answers">' + answer('Will we make it?', big1, sub1, col1, '#fff') + answer('Where are we?', where, whereSub, 'var(--ink)', '#fff') +
-      (hold ? answer('Critical blocker', esc(hold.title), esc(hold.lateText) + '. ' + esc(String(hold.owner || hold.team).replace(/\.$/, '')) + '. ' + (g.holdupWaiting ? plural(g.holdupWaiting, 'task') + (g.holdupWaiting === 1 ? ' waits' : ' wait') + ' on it.' : 'Nothing else waits on it.'), 'var(--red-t)', 'var(--red-bg)')
-        : answer('Critical blocker', 'None', 'No open task is late or blocked.' + (g.nextMilestone ? ' Next milestone: ' + esc(g.nextMilestone.title) + ', ' + fmt(g.nextMilestone.due) + '.' : ''), 'var(--green-t)', '#fff')) + '</div>';
-    // route map
-    out += '<section class="card route section"><h2 class="sec">The route to ' + fmt(g.target) + '</h2><p class="sub">Planned backwards from the target. The thick line is the critical path: if any step on it slips, the finish slips. Thin lines run alongside and must finish first.</p>' +
-      '<div class="scroll"><div id="map" class="map"></div></div></section>';
-    // next on critical path
-    var nxt = g.criticalPath.map(taskById).filter(function (t) { return t && t.status !== 'Done'; }).slice(0, 3);
-    if (nxt.length) {
-      out += '<section class="section" style="margin-top:32px"><h2 class="sec" style="font-size:22px">Next on the critical path</h2><div class="next">' + nxt.map(function (t, i) {
-        var head = i === 0 ? (t.id === g.holdupId ? 'Now · blocker' : 'Now') : i === 1 ? 'Then' : 'After that';
-        if (t.pending === 'Due soon' && i) head += ' · ' + dueWords(t);
-        var col = i === 0 && t.id === g.holdupId ? 'var(--red-t)' : i === 1 ? 'var(--blue-t)' : 'var(--muted)';
-        var body = t.waitingOn.length ? 'Waiting on ' + esc(t.waitingOn.join(', ')) + '.' : (t.lateText ? esc(t.lateText) + '.' : 'Not waiting on anything.');
-        if (t.delayReason) body += ' Reason: ' + esc(t.delayReason) + '.';
-        return '<div class="card"><div class="lbl" style="color:' + col + '">' + head + '</div><div style="font-family:var(--head);font-size:19px;font-weight:700;margin-top:4px">' + esc(t.title) + '</div>' +
-          '<div class="muted" style="font-size:14px">' + esc(t.ownerLabel) + ' · due ' + fmt(t.currentDeadline) + '</div><div style="margin-top:8px;font-size:15px">' + body + '</div>' + rowActs(t) + '</div>';
-      }).join('') + '</div></section>';
+  // ---------------------------------------------------------------- Goals
+  function viewGoals(r) {
+    var past = r.tab === 'past';
+    var all = S.data.goals.filter(function (g) { return past ? g.state !== 'Active' : g.state === 'Active'; });
+    var list = all.filter(function (g) { return !S.gf.area || g.area === S.gf.area; });
+    var nA = goalsActive().length, nP = S.data.goals.length - nA;
+    var out = '<div class="page-head"><div><h1 class="title">Goals</h1><p class="lede">The outcomes the business has committed to this year, nearest deadline first.</p></div>' +
+      '<div class="actions"><button class="btn primary" type="button" data-act="newGoal">' + icon('plus', 16) + 'Create goal</button></div></div>' +
+      '<nav class="tabs"><a href="#/goals" class="' + (!past ? 'on' : '') + '">Active<span class="n">' + nA + '</span></a><a href="#/goals/past" class="' + (past ? 'on' : '') + '">Achieved, paused or dropped<span class="n">' + nP + '</span></a></nav>';
+    if (all.length > 1) out += '<div class="toolbar"><select class="select" data-filter="gf.area" aria-label="Area"><option value="">All areas</option>' + settings().areas.map(function (a) { return '<option' + (S.gf.area === a ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select></div>';
+    if (!all.length) return out + '<div class="card section">' + (past ? '<div class="empty"><h3>Nothing here yet</h3><p>Goals you mark as achieved, on hold or dropped move here, with their full history.</p></div>' : '<div class="empty"><div class="art">' + icon('goal', 28) + '</div><h3>No active goals</h3><p>Create a goal with a target date, then plan backwards from it.</p><div class="actions"><button class="btn primary" type="button" data-act="newGoal">Create goal</button></div></div>') + '</div>';
+    if (!list.length) return out + '<div class="card section"><div class="empty"><h3>No goals in this area</h3><p>Try another area, or show all.</p></div></div>';
+    return out + '<div class="grid2 section stagger">' + list.map(goalCard).join('') + '</div>';
+  }
+
+  // ---------------------------------------------------------------- Goal page
+  function viewGoal(r) {
+    var g = M.g[r.id];
+    if (!g) return '<div class="card empty"><h3>We could not find that goal</h3><p>It may have been deleted. Pick one from the list.</p><div class="actions"><a class="btn" href="#/goals">See all goals</a></div></div>';
+    var gt = tasksOf(g.id), ms = msOf(g.id), hold = g.holdupId && M.t[g.holdupId];
+    var out = '<div class="crumbs"><a href="#/goals">Goals</a><span>/</span><span>' + esc(g.title) + '</span></div>' +
+      '<div class="page-head" style="margin-top:10px;align-items:flex-start"><div style="min-width:0"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 class="title">' + esc(g.title) + '</h1>' + healthPill(g.health) + (g.priority === 'High' ? '<span class="tag accent">High priority</span>' : '') + '</div>' +
+      '<p class="lede">' + (g.doneMeans ? 'Done when ' + esc(lowerFirst(g.doneMeans)) + '. ' : '') + '</p><div class="meta" style="margin-top:6px"><span>' + avatar(g.owner, 18) + 'Owned by ' + esc(g.owner) + '</span>' + (g.area ? '<span>' + esc(g.area) + '</span>' : '') + '</div></div>' +
+      '<div class="actions"><button class="btn" type="button" data-act="editGoal" data-id="' + esc(g.id) + '">' + icon('edit', 15) + 'Edit goal</button>' +
+      '<button class="btn" type="button" data-act="addMs" data-goal="' + esc(g.id) + '">' + icon('ms', 15) + 'Add milestone</button>' +
+      '<button class="btn primary" type="button" data-act="addTask" data-goal="' + esc(g.id) + '">' + icon('plus', 15) + 'Add task</button></div></div>';
+    // the four answers
+    var spare = g.daysToSpare, fcSub = !gt.length ? 'Add tasks to see a forecast' : spare > 0 ? plural(spare, 'day') + ' to spare' : spare === 0 ? 'Right on the target date' : plural(-spare, 'day') + ' after the target';
+    out += '<div class="stats stagger">' +
+      '<div class="card stat"><span class="k">Target date</span><span class="v sm">' + esc(fmt(g.target)) + '</span><span class="s">' + (g.daysLeft >= 0 ? plural(g.daysLeft, 'day') + ' to go' : plural(-g.daysLeft, 'day') + ' past') + '</span></div>' +
+      '<div class="card stat"><span class="k">Forecast finish</span><span class="v sm" style="' + (spare < 0 ? 'color:var(--red)' : spare === 0 ? 'color:var(--amber)' : '') + '">' + (g.plannedFinish ? esc(fmt(g.plannedFinish)) : '—') + '</span><span class="s">' + fcSub + '</span></div>' +
+      '<div class="card stat"><span class="k">Progress</span><span class="v sm">' + g.doneCount + ' of ' + plural(g.total, 'task') + '</span><span class="s">' + g.milestonesDone + ' of ' + plural(g.milestonesTotal, 'milestone') + ' done</span></div>' +
+      (hold ? '<button type="button" class="card stat alert lift" data-panel="' + esc(hold.id) + '" style="text-align:left"><span class="k" style="color:var(--red-ink);font-weight:600">' + icon('alert', 14) + 'Holding things up</span><span class="v sm">' + esc(hold.title) + '</span><span class="s">' + esc(hold.lateText) + (g.holdupWaiting ? ' · ' + plural(g.holdupWaiting, 'task') + ' waiting on it' : '') + '</span></button>'
+        : '<div class="card stat good"><span class="k" style="color:var(--green-ink);font-weight:600">' + icon('check', 14) + 'Holding things up</span><span class="v sm">Nothing</span><span class="s">No task is late or blocked.</span></div>') + '</div>';
+    var nUp = S.data.updates.filter(function (u) { return u.goal === g.id; }).length;
+    var base = '#/goal/' + encodeURIComponent(g.id);
+    out += '<nav class="tabs"><a href="' + base + '" class="' + (r.tab === 'plan' ? 'on' : '') + '">Plan</a><a href="' + base + '/timeline" class="' + (r.tab === 'timeline' ? 'on' : '') + '">Timeline</a><a href="' + base + '/activity" class="' + (r.tab === 'activity' ? 'on' : '') + '">Activity<span class="n">' + nUp + '</span></a></nav>';
+    if (r.tab === 'timeline') return out + timeline(g, ms, gt);
+    if (r.tab === 'activity') return out + '<div class="card pad section"><label class="f" for="goalNote">Post an update</label><textarea id="goalNote" class="search" style="width:100%;min-height:74px;padding:10px 12px;background:var(--surface);margin-top:6px;border-radius:10px" placeholder="What changed? Keep it to a line or two."></textarea>' +
+      '<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn primary sm" type="button" data-act="goalNote" data-goal="' + esc(g.id) + '">Post update</button></div></div><div class="card pad section">' + latest(g.id, 200) + '</div>';
+    return out + plan(g, ms, gt);
+  }
+  function lowerFirst(s) { s = String(s || ''); return s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, ''); }
+  function plan(g, ms, gt) {
+    if (!ms.length && !gt.length) {
+      return '<div class="card section"><div class="empty"><div class="art">' + icon('ms', 26) + '</div><h3>Plan backwards from ' + esc(fmt(g.target)) + '</h3>' +
+        '<p>Start with the last milestone: what has to be true just before the target date? Then add the ones that must land before it, and the tasks behind each.</p>' +
+        '<div class="actions"><button class="btn primary" type="button" data-act="addMs" data-goal="' + esc(g.id) + '">' + icon('ms', 15) + 'Add the first milestone</button><button class="btn" type="button" data-act="addTask" data-goal="' + esc(g.id) + '">Add a task</button></div></div></div>';
     }
-    out += taskTable(gt, 'All ' + plural(gt.length, 'task') + ', by category', true);
+    var out = '<div class="plan-intro"><p>Milestones run in date order up to the target. Use <b>Add before</b> on any milestone to plan backwards.</p></div>';
+    ms.forEach(function (m) { out += msCard(g, m, gt.filter(function (t) { return t.milestone === m.id; })); });
+    var loose = gt.filter(function (t) { return !t.milestone || !M.m[t.milestone]; });
+    if (loose.length) out += msCard(g, null, loose);
+    out += '<div style="margin-top:14px"><button class="btn" style="border-style:dashed" type="button" data-act="addMs" data-goal="' + esc(g.id) + '">' + icon('plus', 15) + 'Add milestone</button></div>';
     return out;
   }
-  function daysLeftText(g) { return g.daysLeft >= 0 ? plural(g.daysLeft, 'day') + ' left' : plural(-g.daysLeft, 'day') + ' past the target'; }
-  function dueWords(t) { return t.daysLeft === 0 ? 'due today' : t.daysLeft === 1 ? 'due tomorrow' : 'due in ' + plural(t.daysLeft, 'day'); }
-  function answer(q, big, sub, col, bg) {
-    return '<div class="card answer" style="background:' + bg + '"><div class="lbl">' + q + '</div><div class="big" style="color:' + col + '">' + big + '</div><div style="margin-top:6px;font-size:15px;color:#2B3341">' + sub + '</div></div>';
+  function msCard(g, m, tasks) {
+    tasks = tasks.slice().sort(by(function (t) { return t.done ? (t.doneOn || t.currentDeadline) : t.currentDeadline; }));
+    var head = m ? '<div class="ms-head"><div class="l"><span class="diamond ' + (m.done ? 'done' : m.late ? 'late' : m.atRisk ? 'risk' : '') + '"></span><h3>' + esc(m.title) + '</h3><span class="muted" style="font-size:13px">by ' + esc(fmtS(m.due)) + '</span>' +
+      (m.health !== 'On track' ? healthPill(m.health === 'Late' ? 'Late' : m.health) : '') + (m.late && m.forecast > m.due ? '<span class="muted" style="font-size:12.5px">Forecast ' + esc(fmtS(m.forecast)) + '</span>' : '') + '</div>' +
+      '<div class="r"><span class="num">' + esc(m.progress) + '</span><button type="button" class="link" data-act="addMsBefore" data-id="' + esc(m.id) + '">Add before</button><button type="button" class="btn ghost icon sm" data-act="editMs" data-id="' + esc(m.id) + '" aria-label="Edit milestone ' + esc(m.title) + '">' + icon('edit', 15) + '</button></div></div>'
+      : '<div class="ms-head"><div class="l"><h3 style="color:var(--muted)">Not in a milestone</h3></div></div>';
+    var rows = tasks.length ? tasks.map(function (t) { return taskRow(t, false); }).join('') : '<div class="trow" style="cursor:default"><span class="muted" style="font-size:13px">No tasks yet. Add what has to happen to reach this milestone.</span></div>';
+    var mid = m ? esc(m.id) : '';
+    return '<section class="card ms">' + head + '<div>' + rows + '</div><div class="addrow"><button type="button" class="link" data-act="addTask" data-goal="' + esc(g.id) + '" data-ms="' + mid + '">' + icon('plus', 14) + 'Add task</button>' +
+      '<button type="button" class="link" data-act="addTask" data-goal="' + esc(g.id) + '" data-ms="' + mid + '" data-type="Approval">' + icon('approve', 14) + 'Add approval</button></div></section>';
   }
-  function deadlineCell(t) {
-    var note = t.status === 'Done' ? 'Done on ' + fmt(t.doneOn) + (t.delayedBy ? ', ' + plural(t.delayedBy, 'day') + ' late' : '')
-      : t.lateText ? t.lateText : t.pending === 'Due soon' ? dueWords(t).charAt(0).toUpperCase() + dueWords(t).slice(1) : plural(t.daysLeft, 'day') + ' left';
-    var col = t.overdueBy > 0 || t.status === 'Blocked' ? 'var(--red-t)' : t.delayedBy > 0 ? 'var(--amber-t)' : t.pending === 'Due soon' ? 'var(--blue-t)' : 'var(--muted)';
-    var strong = col !== 'var(--muted)';
-    return '<div style="white-space:nowrap">' + fmt(t.currentDeadline) + '</div>' + (t.revisedDue ? '<div class="muted small">was ' + fmt(t.due) + '</div>' : '') +
-      '<div class="small" style="color:' + col + ';font-weight:' + (strong ? 700 : 400) + '">' + esc(note) + '</div>';
+  function taskSub(t) {
+    if (t.done) return t.doneOn ? '<div class="sub">Done ' + esc(fmtS(t.doneOn)) + (t.delayedBy ? ', ' + plural(t.delayedBy, 'day') + ' late' : '') + '</div>' : '';
+    if (t.status === 'Blocked' || t.status === 'Sent back') return '<div class="sub bad">' + esc(t.delayReason || t.status) + '</div>';
+    if (t.overdueBy > 0) return '<div class="sub bad">' + esc(t.lateText) + (t.type === 'Approval' && t.status === 'Waiting' ? ' · waiting ' + plural(t.statusDays || 0, 'day') : '') + '</div>';
+    if (t.status === 'Delayed') return '<div class="sub warn">' + esc(t.lateText) + (t.delayReason ? ': ' + esc(t.delayReason) : '') + '</div>';
+    if (t.waitingOn.length) return '<div class="sub">Can\'t start until ' + esc(t.waitingOn.map(function (id) { return M.t[id].title; }).join(', ')) + (t.waitingOn.length === 1 ? ' is done' : ' are done') + '</div>';
+    if (t.type === 'Approval' && t.status === 'Waiting') return '<div class="sub">Waiting on ' + esc(t.owner) + ' for ' + plural(t.statusDays || 0, 'day') + '</div>';
+    if (t.supportingTeams.length) return '<div class="sub">With ' + esc(t.supportingTeams.join(', ')) + '</div>';
+    return '';
   }
-  function rowActs(t) {
-    if (!S.editing) return '';
-    return '<div class="rowacts"><button class="btn small" type="button" data-act="status" data-id="' + esc(t.id) + '">Update status</button>' +
-      '<button class="btn small" type="button" data-act="stepBefore" data-id="' + esc(t.id) + '">Add step before</button>' +
-      '<button class="btn small" type="button" data-act="editTask" data-id="' + esc(t.id) + '">Edit</button>' +
-      (t.status === 'Not started' ? '<button class="btn small danger" type="button" data-act="removeTask" data-id="' + esc(t.id) + '">Remove</button>' : '') + '</div>';
+  function taskRow(t, showGoal) {
+    var g = M.g[t.goal];
+    return '<div class="trow' + (S.panel === t.id ? ' sel' : '') + '" data-panel="' + esc(t.id) + '" role="button" tabindex="0" aria-label="Open ' + esc(t.title) + '">' +
+      '<div class="ti"><b class="' + (t.done ? 'done' : '') + '">' + esc(t.title) + (t.type === 'Approval' ? ' <span class="tag violet">Approval</span>' : '') + '</b>' + taskSub(t) + '</div>' +
+      (showGoal ? '<div class="gl muted" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(g ? g.title : '') + '</div>' : '') +
+      '<div class="ow">' + who(t.owner) + '</div>' +
+      '<div class="due num">' + esc(fmtS(t.currentDeadline)) + (t.revisedDue ? '<s title="First planned date">' + esc(fmtS(t.due)) + '</s>' : '') + '</div>' +
+      '<div class="st">' + statusPill(t, true) + '</div></div>';
   }
-  function taskTable(list, title, byCategory, showGoal) {
+  function timeline(g, ms, gt) {
+    if (!gt.length && !ms.length) return '<div class="card section"><div class="empty"><h3>Nothing to draw yet</h3><p>Add milestones and tasks with dates, and the timeline builds itself.</p></div></div>';
+    var dates = [S.today, g.target, g.plannedFinish].concat(gt.map(function (t) { return t.start || t.due; }), gt.map(function (t) { return t.currentDeadline; }), ms.map(function (m) { return m.due; })).filter(Boolean).sort();
+    var lo = dates[0].slice(0, 8) + '01', hiD = dates[dates.length - 1], hp = parts(hiD);
+    var hi = L.addDays((hp.m === 12 ? (hp.y + 1) + '-01' : hp.y + '-' + (hp.m < 9 ? '0' : '') + (hp.m + 1)) + '-01', 0);
+    var span = Math.max(1, L.diff(hi, lo));
+    function X(d) { return (Math.max(0, Math.min(span, L.diff(d, lo))) / span * 100).toFixed(2) + '%'; }
+    var months = '', p = parts(lo), cur = lo;
+    while (cur < hi) { months += '<span style="left:' + X(cur) + '">' + MON[p.m - 1] + (p.m === 1 || cur === lo ? ' ' + p.y : '') + '</span>'; p = { y: p.m === 12 ? p.y + 1 : p.y, m: p.m === 12 ? 1 : p.m + 1 }; cur = p.y + '-' + (p.m < 10 ? '0' : '') + p.m + '-01'; }
+    var lines = '<div class="tl-line today" style="left:' + X(S.today) + '"><i>Today</i></div><div class="tl-line" style="left:' + X(g.target) + '"><i>Target</i></div>';
+    function bar(t) {
+      var a = t.start || L.addDays(t.due, -3), b = t.done ? (t.doneOn || t.currentDeadline) : t.currentDeadline; if (b < a) a = b;
+      return '<div class="tl-row"><div class="lab"><button type="button" data-panel="' + esc(t.id) + '">' + esc(t.title) + '</button></div><div class="tl-track"><button type="button" class="tl-bar ' + BAR_CLASS[STATUS_TONE[t.status] || 'grey'] + '" data-panel="' + esc(t.id) + '" style="left:' + X(a) + ';width:calc(' + X(b) + ' - ' + X(a) + ')" title="' + esc(t.title + ' · ' + t.status + ' · due ' + fmt(t.currentDeadline)) + '" aria-label="' + esc(t.title) + '"></button></div></div>';
+    }
     var rows = '';
-    var sorted = list.slice().sort(function (a, b) { return (byCategory ? a.category.localeCompare(b.category) : 0) || (a.currentDeadline < b.currentDeadline ? -1 : 1); });
-    var lastCat = null;
-    sorted.forEach(function (t) {
-      if (byCategory && t.category !== lastCat) { rows += '<tr class="cat"><td colspan="5">' + esc(t.category) + '</td></tr>'; lastCat = t.category; }
-      var meta = [t.id]; if (t.milestone) meta.push('milestone'); if (t.critical) meta.push('critical path');
-      if (showGoal) { var g = goalById(t.goal); if (g) meta.push(g.title); }
-      var wait = t.waitingOn.length ? 'Waiting on ' + esc(t.waitingOn.join(', ')) : '';
-      var reason = t.delayReason ? '<div class="small muted">Reason: ' + esc(t.delayReason) + '</div>' : '';
-      var remarks = t.remarks ? '<div class="small muted">' + esc(t.remarks) + '</div>' : '';
-      rows += '<tr><td style="width:32%"><div style="font-weight:600">' + esc(t.title) + '</div><div class="small muted">' + esc(meta.join(' · ')) + '</div>' + rowActs(t) + '</td>' +
-        '<td style="width:20%">' + esc(t.team) + (t.owner ? ' (' + esc(t.owner) + ')' : '') + (t.supportingTeams.length ? '<div class="small muted">With ' + esc(t.supportingTeams.join(', ')) + '</div>' : '') + '</td>' +
-        '<td style="width:14%">' + status(t.status) + '</td><td style="width:16%">' + deadlineCell(t) + '</td><td style="width:18%;font-size:14px">' + (wait || '<span class="muted">Not waiting</span>') + reason + remarks + '</td></tr>';
+    ms.forEach(function (m) {
+      rows += '<div class="tl-row group"><div class="lab">' + esc(m.title) + '</div><div class="tl-track"><span class="tl-ms" style="left:' + X(m.due) + (m.late ? ';background:var(--red)' : m.done ? ';background:var(--green)' : '') + '" title="' + esc(m.title + ', by ' + fmt(m.due)) + '"></span></div></div>';
+      gt.filter(function (t) { return t.milestone === m.id; }).sort(by(function (t) { return t.start || t.due; })).forEach(function (t) { rows += bar(t); });
     });
-    var done = list.filter(function (t) { return t.status === 'Done'; }).length, ip = list.filter(function (t) { return t.status === 'In progress'; }).length;
-    return '<section class="card section" style="margin-top:32px;overflow:hidden"><div style="padding:18px 20px 6px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">' +
-      '<h2 class="sec" style="font-size:22px">' + title + '</h2><span class="muted" style="font-size:14px">' + done + ' done · ' + ip + ' in progress · ' + (list.length - done - ip) + ' other</span></div>' +
-      '<div class="scroll"><table class="t" style="min-width:880px"><thead><tr><th scope="col">Task</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Deadline</th><th scope="col">Waiting on</th></tr></thead><tbody>' +
-      (rows || '<tr><td colspan="5" class="muted">No tasks yet.</td></tr>') + '</tbody></table></div></section>';
+    var loose = gt.filter(function (t) { return !t.milestone || !M.m[t.milestone]; });
+    if (loose.length) { rows += '<div class="tl-row group"><div class="lab">Not in a milestone</div><div class="tl-track"></div></div>'; loose.forEach(function (t) { rows += bar(t); }); }
+    var legend = [['green', 'Done'], ['blue', 'In progress'], ['violet', 'Waiting on approval'], ['amber', 'Delayed'], ['red', 'Blocked'], ['grey', 'Not started']].map(function (x) { return '<span><i class="' + BAR_CLASS[x[0]] + '" style="background:' + { green: '#86EFAC', blue: '#93C5FD', violet: '#C4B5FD', amber: '#FCD34D', red: '#FCA5A5', grey: '#D4D4D8' }[x[0]] + '"></i>' + x[1] + '</span>'; }).join('');
+    return '<div class="card section tl"><div class="tl-in"><div class="tl-head"><div style="padding:8px 14px">Milestone and task</div><div class="tl-months">' + months + '</div></div><div style="position:relative">' + rows +
+      '<div style="position:absolute;top:0;bottom:0;left:220px;right:0;pointer-events:none">' + lines + '</div></div></div></div><div class="legend">' + legend + '<span>' + '<i style="background:var(--accent);width:10px;height:10px;border-radius:2px;transform:rotate(45deg)"></i>Milestone</span></div>';
   }
 
-  function drawRoute(id) {
-    var el = $('#map'); if (!el) return;
-    var g = goalById(id), gt = tasksOf(id), today = S.data.today;
-    if (!gt.length) { el.innerHTML = '<p class="muted">No tasks yet. ' + (S.editing ? 'Use Add task, or Add step before on the final milestone.' : '') + '</p>'; el.style.minWidth = '0'; return; }
-    var W = Math.max(el.clientWidth, 900);
-    var crit = g.criticalPath.map(taskById).filter(Boolean);
-    var side = gt.filter(function (t) { return !t.critical; }).sort(function (a, b) { return (a.start || a.due) < (b.start || b.due) ? -1 : 1; });
-    function at(t) { return t.status === 'Done' ? (t.doneOn || t.due) : t.currentDeadline; }
-    var lo = today, hi = g.target;
-    gt.forEach(function (t) { var s = t.start || t.due; if (s < lo) lo = s; if (at(t) > hi) hi = at(t); if (t.currentDeadline > hi) hi = t.currentDeadline; });
-    if (g.plannedFinish > hi) hi = g.plannedFinish;
-    lo = addDays(lo, -4); hi = addDays(hi, 6);
-    var span = Math.max(diff(hi, lo), 20);
-    function X(d) { return diff(d, lo) / span * W; }
-    // label placement
-    var LW = 170, slots = {};
-    var hold = g.holdupId ? taskById(g.holdupId) : null;
-    var holdOnCrit = hold && hold.critical;
-    var callTop = 112; // a row reserved for the blocker and destination notes
-    var levelsAbove = 0, levelsBelow = 0, labels = [];
-    crit.forEach(function (t, i) {
-      if (holdOnCrit && t.id === hold.id) return;
-      if (i === crit.length - 1) return; // destination has its own note
-      var x = X(at(t)), order = ['a0', 'b0', 'a1', 'b1', 'a2', 'b2', 'a3', 'b3'];
-      for (var k = 0; k < order.length; k++) {
-        var s = order[k], used = slots[s] || [];
-        if (used.every(function (u) { return x - LW / 2 > u + LW / 2 + 8 || x + LW / 2 < u - LW / 2 - 8; })) {
-          used.push(x); slots[s] = used; labels.push({ t: t, x: x, slot: s });
-          var lv = +s.slice(1) + 1; if (s[0] === 'a') levelsAbove = Math.max(levelsAbove, lv); else levelsBelow = Math.max(levelsBelow, lv); break;
-        }
-      }
+  // ---------------------------------------------------------------- Tasks
+  var QUICK = [
+    ['open', 'All open', function (t) { return !t.done; }],
+    ['attention', 'Needs attention', function (t) { return !!t.attention; }],
+    ['overdue', 'Overdue', function (t) { return t.overdueBy > 0; }],
+    ['blocked', 'Blocked', function (t) { return t.status === 'Blocked' || t.status === 'Sent back'; }],
+    ['approvals', 'Approvals', function (t) { return t.type === 'Approval' && !t.done; }],
+    ['week', 'Due this week', function (t) { return !t.done && t.daysLeft !== null && t.daysLeft >= 0 && t.daysLeft <= 7; }],
+    ['done', 'Done', function (t) { return t.done; }]
+  ];
+  function viewTasks(r) {
+    if (r.params && r.params.f) { S.tf.quick = r.params.f; history.replaceState(null, '', '#/tasks'); }
+    var act = activeIds(), f = S.tf;
+    var pool = S.data.tasks.filter(function (t) { return act[t.goal]; });
+    var narrowed = pool.filter(function (t) {
+      return (!f.goal || t.goal === f.goal) && (!f.team || t.team === f.team || t.supportingTeams.indexOf(f.team) >= 0) && (!f.person || t.owner === f.person) &&
+        (!f.q || (t.title + ' ' + t.owner + ' ' + (M.g[t.goal] || {}).title).toLowerCase().indexOf(f.q.toLowerCase()) >= 0);
     });
-    var mainY = callTop + Math.max(levelsAbove, 1) * 52 + 22;
-    var belowEnd = mainY + 22 + Math.max(levelsBelow, 1) * 58;
-    var laneY0 = belowEnd + 44;
-    var axisY = laneY0 + side.length * 50 + 4;
-    var H = axisY + 52;
-    var h = '';
-    // month grid + labels
-    var p = parts(lo), m = p.m, y = p.y;
-    for (var i = 0; i < 40; i++) {
-      var d = y + '-' + (m < 10 ? '0' : '') + m + '-01'; if (d > hi) break;
-      if (d >= lo) h += '<div class="abs" style="left:' + X(d) + 'px;top:0;height:' + axisY + 'px;border-left:1px solid #F0F2F5"></div><div class="abs" style="left:' + X(d) + 'px;top:' + (axisY + 4) + 'px;padding-left:6px;font-size:12px;font-weight:600;color:var(--muted)">' + MON[m - 1] + (m === 1 ? ' ' + y : '') + '</div>';
-      m++; if (m > 12) { m = 1; y++; }
+    var q = QUICK.filter(function (x) { return x[0] === f.quick; })[0] || QUICK[0];
+    var list = narrowed.filter(q[2]).sort(function (a, b) {
+      if (q[0] === 'attention') return a.attention.rank - b.attention.rank || (a.currentDeadline < b.currentDeadline ? -1 : 1);
+      if (q[0] === 'done') return a.doneOn < b.doneOn ? 1 : -1;
+      return a.currentDeadline < b.currentDeadline ? -1 : a.currentDeadline > b.currentDeadline ? 1 : 0;
+    });
+    var teams = uniq(pool.map(function (t) { return t.team; })).sort(), people = uniq(pool.map(function (t) { return t.owner; })).sort();
+    var out = '<div class="page-head"><div><h1 class="title">Tasks</h1><p class="lede">Every task across every active goal. Filter to what needs a nudge.</p></div>' +
+      '<div class="actions"><button class="btn primary" type="button" data-act="addTask">' + icon('plus', 16) + 'Add task</button></div></div>' +
+      '<div class="chips" style="margin-top:20px">' + QUICK.map(function (x) { var n = narrowed.filter(x[2]).length; return '<button type="button" class="chip' + (x[0] === q[0] ? ' on' : '') + '" data-act="quick" data-q="' + x[0] + '">' + x[1] + ' <span class="n num">' + n + '</span></button>'; }).join('') + '</div>' +
+      '<div class="toolbar"><input type="search" id="taskSearch" class="search" placeholder="Search tasks" value="' + esc(f.q) + '" data-filter="tf.q" aria-label="Search tasks">' +
+      sel('tf.goal', 'All goals', goalsActive().map(function (g) { return [g.id, g.title]; }), f.goal) + sel('tf.team', 'All teams', teams.map(function (x) { return [x, x]; }), f.team) + sel('tf.person', 'Everyone', people.map(function (x) { return [x, x]; }), f.person) +
+      (f.goal || f.team || f.person || f.q ? '<button type="button" class="link" data-act="clearFilters">Clear filters</button>' : '') + '</div>';
+    if (!pool.length) return out + '<div class="card section"><div class="empty"><div class="art">' + icon('tasks', 26) + '</div><h3>No tasks yet</h3><p>Tasks live under goals. Create a goal, then add the work that gets it done.</p><div class="actions"><button class="btn primary" type="button" data-act="' + (goalsActive().length ? 'addTask' : 'newGoal') + '">' + (goalsActive().length ? 'Add a task' : 'Create a goal') + '</button></div></div></div>';
+    if (!list.length) return out + '<div class="card section"><div class="empty"><div class="art" style="background:var(--green-bg);color:var(--green)">' + icon('check', 26) + '</div><h3>' + (q[0] === 'done' ? 'Nothing finished yet' : 'Nothing here') + '</h3><p>' + (q[0] === 'open' ? 'No open tasks match these filters.' : 'No tasks match "' + esc(q[1]) + '" with these filters. Good news, usually.') + '</p></div></div>';
+    return out + '<div class="card section tasks-table" style="overflow:hidden"><div class="thead"><span>Task</span><span>Goal</span><span>Owner</span><span>Due</span><span>Status</span></div>' + list.map(function (t) { return taskRow(t, true); }).join('') + '</div>' +
+      '<p class="muted" style="font-size:12.5px;margin-top:10px">' + plural(list.length, 'task') + '</p>';
+  }
+  function sel(key, blank, opts, v) { return '<select class="select" data-filter="' + key + '" aria-label="' + esc(blank) + '"><option value="">' + esc(blank) + '</option>' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; }
+
+  // ---------------------------------------------------------------- Calendar
+  function viewCalendar(r) {
+    var ym = /^\d{4}-\d{2}$/.test(r.month) ? r.month : S.today.slice(0, 7);
+    var y = +ym.slice(0, 4), m = +ym.slice(5, 7);
+    var prev = m === 1 ? (y - 1) + '-12' : y + '-' + (m < 11 ? '0' : '') + (m - 1), next = m === 12 ? (y + 1) + '-01' : y + '-' + (m < 9 ? '0' : '') + (m + 1);
+    var first = ym + '-01', dow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7, start = L.addDays(first, -dow);
+    var act = activeIds(), items = {};
+    function add(d, it) { (items[d] = items[d] || []).push(it); }
+    goalsActive().forEach(function (g) { add(g.target, { kind: 'goal', title: g.title, href: '#/goal/' + g.id }); });
+    S.data.milestones.forEach(function (mm) { if (act[mm.goal]) add(mm.due, { kind: 'ms', title: mm.title, href: '#/goal/' + mm.goal, sub: M.g[mm.goal].title }); });
+    S.data.tasks.forEach(function (t) { if (act[t.goal]) add(t.done ? (t.doneOn || t.currentDeadline) : t.currentDeadline, { kind: 'task', t: t }); });
+    function itemHtml(it) {
+      if (it.kind === 'goal') return '<a class="cal-item goal" href="' + it.href + '" title="Target: ' + esc(it.title) + '">' + icon('flag', 12) + '<span>' + esc(it.title) + '</span></a>';
+      if (it.kind === 'ms') return '<a class="cal-item ms" href="' + it.href + '" title="' + esc(it.title + ' · ' + it.sub) + '"><span class="diamond" style="width:8px;height:8px"></span><span>' + esc(it.title) + '</span></a>';
+      var t = it.t; return '<button type="button" class="cal-item" data-panel="' + esc(t.id) + '" title="' + esc(t.title + ' · ' + t.status) + '"' + (t.done ? ' style="opacity:.6"' : '') + '><span class="d" style="background:' + DOT[STATUS_TONE[t.status] || 'grey'] + '"></span><span>' + esc(t.title) + '</span></button>';
     }
-    var tx = X(today);
-    h += '<div class="abs" style="left:' + tx + 'px;top:' + (callTop - 6) + 'px;height:' + (axisY - callTop + 6) + 'px;border-left:2px dashed var(--ink)"></div>';
-    function line(a, b, yy, color, th, dash) {
-      if (b <= a) return '';
-      return dash ? '<div class="abs" style="left:' + a + 'px;width:' + (b - a) + 'px;top:' + yy + 'px;border-top:2px dotted ' + color + '"></div>'
-        : '<div class="abs" style="left:' + a + 'px;width:' + (b - a) + 'px;top:' + (yy - th / 2) + 'px;height:' + th + 'px;background:' + color + ';border-radius:' + th / 2 + 'px"></div>';
+    var order = { goal: 0, ms: 1, task: 2 };
+    var cells = '', d = start;
+    for (var i = 0; i < 42; i++) {
+      var list = (items[d] || []).slice().sort(function (a, b) { return order[a.kind] - order[b.kind]; });
+      cells += '<div class="cal-day' + (d.slice(0, 7) !== ym ? ' out' : '') + (d === S.today ? ' today' : '') + '"><span class="dn">' + parts(d).d + '</span>' + list.slice(0, 3).map(itemHtml).join('') + (list.length > 3 ? '<span class="cal-more">+' + (list.length - 3) + ' more</span>' : '') + '</div>';
+      d = L.addDays(d, 1);
+      if (i === 34 && d.slice(0, 7) !== ym) break;
     }
-    var first = crit[0], startX = X(first.start || first.due), endT = crit[crit.length - 1], targetX = X(g.target);
-    var lastDone = crit.filter(function (t) { return t.status === 'Done'; }).map(at).sort().pop();
-    h += line(startX, Math.max(targetX, X(at(endT))), mainY, 'var(--line)', 6);
-    if (lastDone) h += line(startX, X(lastDone), mainY, 'var(--green)', 6);
-    var lateCrit = crit.filter(function (t) { return t.status !== 'Done' && (t.overdueBy > 0 || t.delayedBy > 0); })[0];
-    if (lateCrit) h += line(lastDone ? X(lastDone) : startX, tx, mainY, 'var(--red)', 6);
-    if (g.plannedFinish > g.target) h += '<div class="abs hatch" style="left:' + targetX + 'px;width:' + (X(g.plannedFinish) - targetX) + 'px;top:' + (mainY - 6) + 'px;height:12px;border-radius:3px"></div>';
-    // side lanes
-    side.forEach(function (t, i) {
-      var yy = laneY0 + i * 50, a = X(t.start || t.due), b = X(at(t));
-      var col = SC[t.status];
-      if (t.status === 'Done') h += line(a, b, yy, 'var(--green)', 4);
-      else { h += line(a, Math.min(tx, b), yy, t.status === 'Not started' ? 'var(--line)' : col, 4); h += line(Math.max(a, tx), b, yy, 'var(--line)', 4); if (b < tx && t.status !== 'Done') h += line(b, tx, yy, 'var(--red)', 4); }
-      h += '<div class="abs" style="left:' + b + 'px;top:' + yy + 'px;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:' + (t.status === 'Done' ? 'var(--green)' : '#fff') + ';border:2px solid ' + (t.status === 'Not started' ? 'var(--grey)' : col) + '"></div>';
-      var dep = t.dependents.map(taskById).filter(Boolean).sort(function (q, r) { return (q.critical ? 0 : 1) - (r.critical ? 0 : 1); })[0];
-      if (dep) {
-        var dx = X(dep.critical ? at(dep) : (dep.start || dep.due));
-        if (dx > b + 8) h += line(b + 8, dx, yy, 'var(--grey)', 2, true);
-        if (dep.critical) h += '<div class="abs" style="left:' + dx + 'px;top:' + mainY + 'px;height:' + (yy - mainY) + 'px;border-left:2px dotted var(--grey)"></div>';
-      }
-      var lab = '<strong>' + esc(t.title) + '</strong> <span class="muted">· ' + esc(t.ownerLabel) + ' · due ' + fmt(t.currentDeadline) + ' · </span><span style="color:' + ST[t.status] + ';font-weight:600">' + esc(t.lateText || t.status) + '</span>';
-      var lx = Math.min(a, W - 520);
-      h += '<div class="abs" style="left:' + Math.max(lx, 0) + 'px;top:' + (yy - 30) + 'px;font-size:13px;white-space:nowrap;background:#fff;padding:2px 4px">' + lab + '</div>';
-    });
-    // stations
-    crit.forEach(function (t, i) {
-      var x = X(at(t)), isEnd = i === crit.length - 1;
-      if (isEnd) return;
-      if (holdOnCrit && t.id === hold.id) return;
-      var st = t.milestone ? 'width:20px;height:20px;background:#fff;border:4px solid ' + (t.status === 'Done' ? 'var(--green)' : 'var(--ink)') + ';border-radius:5px;transform:translate(-50%,-50%) rotate(45deg)'
-        : t.status === 'Done' ? 'width:16px;height:16px;background:var(--green);border:3px solid #fff;box-shadow:0 0 0 1px var(--green);border-radius:50%;transform:translate(-50%,-50%)'
-        : 'width:16px;height:16px;background:#fff;border:3px solid ' + (t.status === 'Not started' ? 'var(--grey)' : SC[t.status]) + ';border-radius:50%;transform:translate(-50%,-50%)';
-      h += '<div class="abs" title="' + esc(t.title) + '" style="left:' + x + 'px;top:' + mainY + 'px;' + st + '"></div>';
-    });
-    labels.forEach(function (L) {
-      var t = L.t, lv = +L.slot.slice(1), above = L.slot[0] === 'a';
-      var sub = t.status === 'Done' ? 'Done ' + fmtS(t.doneOn || t.due) : (t.milestone ? 'Milestone · ' : '') + 'Due ' + fmtS(t.currentDeadline) + (t.pending === 'Due soon' ? ' · ' + dueWords(t).replace('due ', '') : '') + (t.lateText ? ' · ' + t.lateText.toLowerCase() : '');
-      var top = above ? mainY - 22 - (lv + 1) * 52 + 4 : mainY + 18 + lv * 58;
-      if (above && lv > 0) h += '<div class="abs" style="left:' + L.x + 'px;top:' + (top + 40) + 'px;height:' + (mainY - top - 52) + 'px;border-left:1px solid var(--line)"></div>';
-      if (!above && lv > 0) h += '<div class="abs" style="left:' + L.x + 'px;top:' + (mainY + 12) + 'px;height:' + (top - mainY - 10) + 'px;border-left:1px solid var(--line)"></div>';
-      var left = Math.min(Math.max(L.x - LW / 2, 0), W - LW);
-      h += '<div class="slabel" style="left:' + left + 'px;top:' + top + 'px"><b>' + esc(t.title) + '</b><div class="muted">' + esc(sub) + '</div></div>';
-    });
-    // destination note, in the top row
-    var ex = X(at(endT)), destW = 290, dl = Math.min(Math.max(Math.max(ex, targetX) - destW + 14, 0), W - destW);
-    h += '<div class="abs" style="left:' + targetX + 'px;top:' + (callTop - 6) + 'px;height:' + (mainY - callTop + 6) + 'px;width:3px;margin-left:-1px;background:var(--ink)"></div>';
-    h += '<div class="abs" style="left:' + ex + 'px;top:' + mainY + 'px;width:34px;height:34px;transform:translate(-50%,-50%);border-radius:50%;background:' + (endT.status === 'Done' ? 'var(--green)' : 'var(--ink)') + ';border:6px solid #fff;box-shadow:0 0 0 2px var(--ink);z-index:1"></div>';
-    var destLine = g.daysToSpare < 0 ? '<div style="color:var(--red-t);font-weight:600">Plan lands ' + fmt(g.plannedFinish) + ': ' + plural(-g.daysToSpare, 'day') + ' late</div>'
-      : '<div style="color:' + (g.daysToSpare === 0 ? 'var(--amber-t)' : 'var(--green-t)') + ';font-weight:600">' + (g.daysToSpare === 0 ? 'Plan lands on the day: 0 to spare' : 'Plan lands ' + fmt(g.plannedFinish) + ': ' + spareText(g)) + '</div>';
-    h += '<div class="abs" style="left:' + dl + 'px;top:2px;width:' + destW + 'px;text-align:right;font-size:13px;line-height:1.35;padding:2px 4px">' +
-      '<div class="lbl" style="font-size:11px">Destination · target ' + fmt(g.target) + '</div><div style="font-family:var(--head);font-weight:700;font-size:16px;line-height:1.25">' + esc(endT.title) + '</div>' + destLine + '</div>';
-    // blocker callout, kept clear of the destination note
-    if (hold) {
-      var hx = X(at(hold)), hy = hold.critical ? mainY : laneY0 + side.indexOf(hold) * 50;
-      h += '<div class="abs" style="left:' + hx + 'px;top:' + hy + 'px;width:30px;height:30px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;border:7px solid var(--red);z-index:2"></div>';
-      var cl = Math.min(Math.max(hx - 120, 0), W - 240);
-      if (cl + 240 > dl - 12 && cl < dl + destW) cl = Math.max(dl - 252, 0);
-      var boxBottom = 78;
-      h += '<div class="abs" style="left:' + hx + 'px;top:' + (cl + 240 < hx ? 72 : boxBottom) + 'px;height:' + (hy - (cl + 240 < hx ? 72 : boxBottom)) + 'px;border-left:2px solid var(--red)"></div>';
-      if (cl + 240 < hx) h += '<div class="abs" style="left:' + (cl + 240) + 'px;top:72px;width:' + (hx - cl - 240) + 'px;border-top:2px solid var(--red)"></div>';
-      h += '<div class="callout" style="left:' + cl + 'px;top:6px"><div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.9">' + (hold.critical ? 'You are here · Blocker' : 'Blocker') + '</div><div style="font-weight:700;font-size:15px">' + esc(hold.title) + '</div><div>' + esc(hold.lateText) + ' · ' + esc(hold.owner || hold.team) + '</div></div>';
-    }
-    h += '<div class="abs" style="left:' + Math.min(Math.max(tx, 56), W - 56) + 'px;top:' + (axisY + 26) + 'px;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;white-space:nowrap">Today ' + fmtS(today) + '</div>';
-    el.style.height = H + 'px'; el.style.width = W + 'px';
-    el.innerHTML = h;
+    var mobile = Object.keys(items).filter(function (k) { return k.slice(0, 7) === ym; }).sort().map(function (k) {
+      return '<div style="padding:12px 16px;border-top:1px solid var(--line-2)"><div class="lbl" style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px">' + esc(weekday(k) + ', ' + fmtS(k)) + '</div><div style="display:flex;flex-direction:column;gap:4px">' + items[k].map(itemHtml).join('') + '</div></div>';
+    }).join('');
+    return '<div class="page-head"><div><h1 class="title">' + MONTH[m - 1] + ' ' + y + '</h1><p class="lede">Goal dates, milestones and task due dates across every active goal.</p></div>' +
+      '<div class="actions"><a class="btn icon" href="#/calendar/' + prev + '" aria-label="Previous month">' + icon('left', 16) + '</a><a class="btn" href="#/calendar">Today</a><a class="btn icon" href="#/calendar/' + next + '" aria-label="Next month">' + icon('right', 16) + '</a></div></div>' +
+      '<div class="legend" style="margin-top:14px"><span><i style="background:var(--ink)"></i>Goal target</span><span><i style="background:var(--accent-soft);border:1px solid #C7D2FE"></i>Milestone</span><span><i style="background:var(--grey-bg)"></i>Task due</span></div>' +
+      '<div class="card section cal"><div class="cal-grid">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<div class="cal-dow">' + x + '</div>'; }).join('') + cells + '</div>' +
+      '<div class="cal-list">' + (mobile || '<div class="empty-mini" style="padding:22px 16px">Nothing due this month.</div>') + '</div></div>';
   }
 
-  // ------------------------------------------------------------ BY TEAM
-  function viewTeam(team) {
-    var teams = unique(S.data.tasks.map(function (t) { return t.team; }).concat(S.data.tasks.reduce(function (a, t) { return a.concat(t.supportingTeams); }, []))).sort();
-    var out = '<h1 class="page">By team</h1><p class="sub" style="font-size:17px">What a team owes, across all active goals: everything overdue, due soon, delayed or blocked.</p>';
-    out += '<div class="toolbar" style="margin-top:18px"><label class="f" style="flex-direction:row;align-items:center;gap:10px">Team <select id="teamPick"><option value="">Choose a team</option>' +
-      teams.map(function (t) { return '<option' + (t === team ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></label></div>';
-    if (!team) {
-      var counts = teams.map(function (tm) { return { tm: tm, n: needs(tm, false).length }; }).filter(function (x) { return x.n; }).sort(function (a, b) { return b.n - a.n; });
-      return out + '<div class="card section" style="padding:8px 20px">' + (counts.length ? counts.map(function (x) {
-        return '<a href="#/team/' + encodeURIComponent(x.tm) + '" style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--soft);text-decoration:none"><span style="font-weight:600">' + esc(x.tm) + '</span><span class="muted">' + plural(x.n, 'task') + ' need attention</span></a>';
-      }).join('') : '<p class="muted">No team has anything pending.</p>') + '</div>';
-    }
-    var own = needs(team, false), sup = needs(team, true);
-    out += groupByGoal(own, 'Owned by ' + team, 'Nothing pending that ' + team + ' owns.');
-    if (sup.length) out += groupByGoal(sup, team + ' is supporting', '');
-    return out;
+  // ---------------------------------------------------------------- Teams
+  function teamNames() {
+    var act = activeIds();
+    return uniq(settings().teams.concat(S.data.tasks.filter(function (t) { return act[t.goal]; }).map(function (t) { return t.team; }))).filter(function (tm) {
+      return S.data.people.some(function (p) { return p.team === tm; }) || S.data.tasks.some(function (t) { return t.team === tm; });
+    }).sort();
   }
-  function needs(team, supporting) {
-    var active = {}; activeGoals().forEach(function (g) { active[g.id] = 1; });
-    return S.data.tasks.filter(function (t) {
-      if (!active[t.goal] || t.status === 'Done') return false;
-      var mine = supporting ? t.supportingTeams.indexOf(team) >= 0 && t.team !== team : t.team === team;
-      return mine && (t.pending || t.delayedBy > 0 || t.status === 'Blocked' || t.status === 'Delayed');
-    });
+  function viewTeams() {
+    var act = activeIds(), names = teamNames();
+    var cards = names.map(function (tm) {
+      var own = S.data.tasks.filter(function (t) { return act[t.goal] && t.team === tm; });
+      var open = own.filter(function (t) { return !t.done; }), att = own.filter(function (t) { return t.attention && t.attention.rank < 4; }).length;
+      var ppl = S.data.people.filter(function (p) { return p.team === tm && p.active !== false; });
+      return '<a class="card team-card lift" href="#/team/' + encodeURIComponent(tm) + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="font-size:15.5px">' + esc(tm) + '</h3><div class="faces">' + ppl.slice(0, 4).map(function (p) { return avatar(p.person, 26); }).join('') + '</div></div>' +
+        '<div class="nums"><span><b class="num">' + open.length + '</b>open</span><span class="' + (att ? 'bad' : '') + '"><b class="num">' + att + '</b>late or blocked</span><span><b class="num">' + (own.length - open.length) + '</b>done</span></div></a>';
+    }).join('');
+    return '<div class="page-head"><div><h1 class="title">Teams</h1><p class="lede">What each team owns across every active goal, and where it is stuck.</p></div></div>' +
+      (names.length ? '<div class="grid2 section stagger" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">' + cards + '</div>' : '<div class="card section"><div class="empty"><h3>No teams yet</h3><p>Teams appear as soon as tasks have owners.</p></div></div>');
   }
-  function groupByGoal(list, title, emptyText) {
-    if (!list.length) return emptyText ? '<div class="card empty section">' + esc(emptyText) + '</div>' : '';
-    var out = '<h2 class="sec" style="margin-top:32px">' + esc(title) + '</h2>';
-    activeGoals().forEach(function (g) {
-      var ts = list.filter(function (t) { return t.goal === g.id; });
-      if (!ts.length) return;
-      out += taskTable(ts, '<a href="#/goal/' + encodeURIComponent(g.id) + '" style="text-decoration:none">' + esc(g.title) + '</a> <span class="chip ' + hcls(g.health) + '" style="font-size:13px;padding:2px 10px;vertical-align:4px">' + esc(g.health) + '</span>', false);
-    });
-    return out;
-  }
-  function viewPast() {
-    var past = S.data.goals.filter(function (g) { return g.state !== 'Active'; });
-    return '<nav class="muted" style="font-size:14px"><a href="#/" class="muted">Goals</a> / Past and paused</nav><h1 class="page" style="margin-top:8px">Achieved, on hold or dropped</h1>' +
-      '<div class="card section" style="padding:8px 20px">' + (past.length ? past.map(function (g) {
-        return '<a href="#/goal/' + encodeURIComponent(g.id) + '" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:14px 0;border-bottom:1px solid var(--soft);text-decoration:none"><span style="font-weight:600">' + esc(g.title) + '</span><span class="muted">' + esc(g.state) + ' · target ' + fmt(g.target) + ' · ' + esc(g.progress) + '</span></a>';
-      }).join('') : '<p class="muted">None yet.</p>') + '</div>';
+  function viewTeam(tm) {
+    var act = activeIds();
+    var own = S.data.tasks.filter(function (t) { return act[t.goal] && t.team === tm && !t.done; }).sort(by(function (t) { return t.currentDeadline; }));
+    var sup = S.data.tasks.filter(function (t) { return act[t.goal] && t.team !== tm && t.supportingTeams.indexOf(tm) >= 0 && !t.done; }).sort(by(function (t) { return t.currentDeadline; }));
+    var ppl = S.data.people.filter(function (p) { return p.team === tm; });
+    function table(list, empty) { return list.length ? '<div class="card tasks-table" style="overflow:hidden"><div class="thead"><span>Task</span><span>Goal</span><span>Owner</span><span>Due</span><span>Status</span></div>' + list.map(function (t) { return taskRow(t, true); }).join('') + '</div>' : '<div class="card"><div class="empty-mini" style="padding:22px 18px">' + empty + '</div></div>'; }
+    return '<div class="crumbs"><a href="#/teams">Teams</a><span>/</span><span>' + esc(tm) + '</span></div>' +
+      '<div class="page-head" style="margin-top:10px"><div><h1 class="title">' + esc(tm) + '</h1><div class="meta" style="margin-top:8px">' + (ppl.map(function (p) { return '<span>' + avatar(p.person, 20) + esc(p.person) + (p.role ? ' · ' + esc(p.role) : '') + '</span>'; }).join('') || '<span>No people saved yet</span>') + '</div></div></div>' +
+      '<div class="section"><div class="sec-head"><h2 class="sec">Owned by ' + esc(tm) + '</h2><span class="muted">' + plural(own.length, 'open task') + '</span></div>' + table(own, icon('check', 18, ' style="color:var(--green)"') + 'Nothing open. Well done.') + '</div>' +
+      '<div class="section"><div class="sec-head"><h2 class="sec">Supporting other teams</h2><span class="muted">' + plural(sup.length, 'open task') + '</span></div>' + table(sup, 'Not supporting any open tasks right now.') + '</div>';
   }
 
-  // ------------------------------------------------------------ FORMS
+  // ================================================================ side panel
+  function openPanel(id) { S.panel = id; renderPanel(); $$('.trow').forEach(function (r) { r.classList.toggle('sel', r.dataset.panel === id); }); }
+  function closePanel() { S.panel = ''; S.panelForm = ''; renderPanel(); $$('.trow.sel').forEach(function (r) { r.classList.remove('sel'); }); }
+  function renderPanel() {
+    var p = $('#panel'), sc = $('#scrim'), t = S.panel && M.t[S.panel];
+    if (!t) { p.classList.remove('on'); sc.classList.remove('on'); p.setAttribute('aria-hidden', 'true'); return; }
+    var g = M.g[t.goal], m = t.milestone && M.m[t.milestone];
+    var keepNote = $('#panelNote') ? $('#panelNote').value : '';
+    var statuses = t.type === 'Approval' ? L.APPROVAL_STATUSES : L.TASK_STATUSES;
+    var seg = statuses.map(function (s) {
+      var tone = STATUS_TONE[s], on = s === t.status;
+      return '<button type="button" class="' + (on ? 'on t-' + tone : '') + '" data-act="setStatus" data-id="' + esc(t.id) + '" data-status="' + esc(s) + '" aria-pressed="' + on + '"><span class="d" style="background:' + DOT[tone] + '"></span>' + esc(s) + '</button>';
+    }).join('');
+    var deps = t.dependsOn.map(function (id) { return M.t[id]; }).filter(Boolean), nexts = t.dependents.map(function (id) { return M.t[id]; }).filter(Boolean);
+    function linkList(list) { return '<div class="links">' + list.map(function (x) { return '<button type="button" data-panel="' + esc(x.id) + '"><span>' + esc(x.title) + '</span>' + statusPill(x) + '</button>'; }).join('') + '</div>'; }
+    var reason = '';
+    if (!t.done && t.delayReason && (t.status === 'Blocked' || t.status === 'Sent back' || t.status === 'Delayed'))
+      reason = '<div class="reason t-' + (t.status === 'Delayed' ? 'amber' : 'red') + '"><b>' + (t.status === 'Blocked' ? 'What is in the way' : t.status === 'Sent back' ? 'Why it was sent back' : 'Why it moved') + '</b>' + esc(t.delayReason) + '</div>';
+    var canDelete = t.status === 'Not started';
+    p.innerHTML = '<div class="panel-head"><div class="crumbs" style="min-width:0"><a href="#/goal/' + esc(t.goal) + '" data-close>' + esc(g ? g.title : '') + '</a>' + (m ? '<span>/</span><span>' + esc(m.title) + '</span>' : '') + '</div>' +
+      '<button type="button" class="btn ghost icon" data-act="closePanel" aria-label="Close">' + icon('x', 18) + '</button></div>' +
+      '<div class="panel-body"><div><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' + (t.type === 'Approval' ? '<span class="tag violet">Approval</span>' : '<span class="tag">Task</span>') + (t.critical && !t.done ? '<span class="tag accent" title="If this slips, the goal date slips">On the critical path</span>' : '') + '</div>' +
+      '<h2 id="panelTitle">' + esc(t.title) + '</h2>' + (t.lateText ? '<p style="margin:6px 0 0;font-weight:600;color:' + (t.done ? 'var(--muted)' : t.status === 'Blocked' || t.status === 'Sent back' || t.overdueBy ? 'var(--red-ink)' : 'var(--amber-ink)') + '">' + esc(t.lateText) + '</p>' : '') + '</div>' +
+      '<div><div class="lbl">Status</div><div class="seg">' + seg + '</div><div id="panelStatusForm"></div></div>' + reason +
+      '<div class="facts"><div><div class="k">' + (t.type === 'Approval' ? 'Approver' : 'Owner') + '</div><div class="v">' + who(t.owner) + '</div></div><div><div class="k">Team</div><div class="v">' + esc(t.team || '—') + '</div></div>' +
+      '<div><div class="k">Due</div><div class="v num">' + esc(fmt(t.currentDeadline)) + (t.revisedDue ? '<s title="First planned date">' + esc(fmtS(t.due)) + '</s>' : '') + '</div></div><div><div class="k">' + (t.done ? 'Done on' : 'Starts') + '</div><div class="v num">' + esc(t.done ? fmt(t.doneOn) : t.start ? fmt(t.start) : '—') + '</div></div>' +
+      '<div><div class="k">Supporting teams</div><div class="v">' + esc(t.supportingTeams.join(', ') || '—') + '</div></div><div><div class="k">In status since</div><div class="v">' + (t.statusSince ? esc(fmtS(t.statusSince)) + (t.statusDays ? ' · ' + plural(t.statusDays, 'day') : '') : '—') + '</div></div></div>' +
+      (t.remarks ? '<div><div class="lbl">Notes</div><div style="font-size:14px;white-space:pre-line">' + esc(t.remarks) + '</div></div>' : '') +
+      (deps.length ? '<div><div class="lbl">Can\'t start until these are done</div>' + linkList(deps) + '</div>' : '') +
+      (nexts.length ? '<div><div class="lbl">Unblocks ' + plural(t.unblocks, 'task') + '</div>' + linkList(nexts) + '</div>' : '') +
+      '<div><div class="lbl">Updates</div><textarea id="panelNote" class="search" style="width:100%;min-height:64px;padding:9px 11px;background:var(--surface);border-radius:10px" placeholder="Add an update for the team">' + esc(keepNote) + '</textarea>' +
+      '<div style="display:flex;justify-content:flex-end;margin:8px 0 6px"><button type="button" class="btn sm" data-act="panelNote" data-id="' + esc(t.id) + '">Post update</button></div>' + latest(t.goal, 30, t.id) + '</div></div>' +
+      '<div class="panel-foot">' + (canDelete ? '<button type="button" class="btn ghost danger sm" data-act="deleteTask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '<span></span>') +
+      '<div style="display:flex;gap:8px"><button type="button" class="btn sm" data-act="addBefore" data-id="' + esc(t.id) + '">Add a step before</button><button type="button" class="btn primary sm" data-act="editTask" data-id="' + esc(t.id) + '">' + icon('edit', 14) + 'Edit details</button></div></div>';
+    var wasOpen = p.classList.contains('on');
+    p.classList.add('on'); sc.classList.add('on'); p.setAttribute('aria-hidden', 'false');
+    if (!wasOpen) setTimeout(function () { var h = $('#panelTitle'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }, 60);
+  }
+
+  // ================================================================ dialogs and forms
   var dlg = $('#dlg'), form = $('#dlgForm');
-  function openForm(title, fieldsHtml, onSubmit, opts) {
-    opts = opts || {};
-    form.innerHTML = '<div class="dlg-h"><h2 class="sec" style="font-size:22px">' + esc(title) + '</h2>' + (opts.intro ? '<p class="sub">' + opts.intro + '</p>' : '') + '</div>' +
-      '<div class="dlg-b">' + fieldsHtml + '<div id="fWarn"></div><div id="fErr"></div></div>' +
-      '<div class="dlg-f"><button type="button" class="btn" value="cancel" id="fCancel">Cancel</button><button type="submit" class="btn ' + (opts.danger ? 'danger' : 'primary') + '" id="fOk">' + esc(opts.ok || 'Save') + '</button></div>';
-    $('#fCancel', form).onclick = function () { dlg.close(); };
+  function openDialog(o) {
+    form.innerHTML = (o.stepper || '') + '<div class="dlg-h"><h2>' + esc(o.title) + '</h2>' + (o.intro ? '<p>' + o.intro + '</p>' : '') + '</div>' +
+      '<div class="dlg-b">' + o.body + '<div class="out"></div></div>' +
+      '<div class="dlg-f">' + (o.left || '') + '<div class="r"><button type="button" class="btn" data-cancel>' + esc(o.cancel || 'Cancel') + '</button><button type="submit" class="btn ' + (o.danger ? 'danger' : 'primary') + '" data-ok>' + esc(o.ok || 'Save') + '</button></div></div>';
+    $('[data-cancel]', form).onclick = function () { dlg.close(); };
     form.onsubmit = function (e) {
       e.preventDefault();
-      var btn = $('#fOk', form); btn.disabled = true; btn.textContent = 'Saving…'; $('#fErr', form).innerHTML = '';
-      Promise.resolve().then(onSubmit).then(function (msg) { dlg.close(); render(); toast(msg || 'Saved'); })
-        .catch(function (err) { btn.disabled = false; btn.textContent = opts.ok || 'Save'; $('#fErr', form).innerHTML = '<div class="err">' + esc(err && err.message || err) + '</div>'; });
+      showErr('');
+      var res;
+      try { res = o.onSubmit(); } catch (err) { showErr(err.message || String(err)); return; }
+      Promise.resolve(res).then(function (msg) { if (msg === false) return; dlg.close(); if (msg) toast(typeof msg === 'string' ? msg : msg.text, msg.undo ? msg : null); })
+        .catch(function (err) { if (err && err.cancelled) return; showErr(err && err.message || String(err)); });
     };
-    if (opts.onInput) { form.oninput = opts.onInput; form.onchange = opts.onInput; opts.onInput(); }
-    dlg.showModal();
-    var f = form.querySelector('input,select,textarea'); if (f) f.focus();
+    form.oninput = form.onchange = o.onInput || null;
+    if (!dlg.open) dlg.showModal();
+    if (o.onOpen) o.onOpen();
+    if (o.onInput) o.onInput();
+    var first = form.querySelector('.dlg-b input:not([type=hidden]):not([type=radio]):not([type=checkbox]),.dlg-b textarea'); if (first) first.focus();
   }
-  function val(name) { var el = form.elements[name]; if (!el) return undefined; return el.type === 'checkbox' ? el.checked : String(el.value || '').trim(); }
-  function checked(name) { return Array.prototype.slice.call(form.querySelectorAll('input[name="' + name + '"]:checked')).map(function (c) { return c.value; }); }
-  function fText(name, label, value, hint, req) { return '<label class="f">' + label + (hint ? ' <span class="hint">' + hint + '</span>' : '') + '<input type="text" name="' + name + '" value="' + esc(value || '') + '"' + (req ? ' required' : '') + '></label>'; }
-  function fDate(name, label, value, hint) { return '<label class="f">' + label + (hint ? ' <span class="hint">' + hint + '</span>' : '') + '<input type="date" name="' + name + '" value="' + esc(value || '') + '"></label>'; }
-  function fArea(name, label, value) { return '<label class="f">' + label + '<textarea name="' + name + '">' + esc(value || '') + '</textarea></label>'; }
-  function fSelect(name, label, opts, value, blank) { return '<label class="f">' + label + '<select name="' + name + '">' + (blank ? '<option value="">' + blank + '</option>' : '') + opts.map(function (o) { return '<option' + (o === value ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select></label>'; }
-  function fOwner(value, teamValue) {
-    var ppl = S.data.people.filter(function (p) { return p.active !== false; });
-    return '<div class="row2"><label class="f">Owner <span class="hint">type to search, or a new name</span><input type="text" name="owner" list="peopleList" autocomplete="off" value="' + esc(value || '') + '">' +
-      '<datalist id="peopleList">' + ppl.map(function (p) { return '<option value="' + esc(p.person) + '">' + esc(p.person + ' (' + p.team + ')') + '</option>'; }).join('') + '</datalist></label>' +
-      '<div id="newPerson"></div></div>';
+  function showErr(msg) { var o = $('.out', form); if (o) o.innerHTML = msg ? '<div class="msg err" role="alert">' + esc(msg) + '</div>' : ''; }
+  function v(name, root) { var el = (root || form).elements ? (root || form).elements[name] : (root || form).querySelector('[name="' + name + '"]'); if (!el) return undefined; if (el.length !== undefined && el.tagName !== 'SELECT') { var c = Array.prototype.filter.call(el, function (x) { return x.checked; })[0]; return c ? c.value : ''; } return el.type === 'checkbox' ? el.checked : String(el.value || '').trim(); }
+  function checked(name) { return $$('input[name="' + name + '"]:checked', form).map(function (c) { return c.value; }); }
+  function F(label, input, hint) { return '<label class="f"><span class="fl">' + label + (hint ? ' <span class="hint">' + hint + '</span>' : '') + '</span>' + input + '</label>'; }
+  function inText(name, value, ph, extra) { return '<input type="text" name="' + name + '" value="' + esc(value || '') + '" placeholder="' + esc(ph || '') + '"' + (extra || '') + '>'; }
+  function inDate(name, value) { return '<input type="date" name="' + name + '" value="' + esc(value || '') + '">'; }
+  function inSelect(name, opts, value, blank) { return '<select name="' + name + '">' + (blank !== undefined ? '<option value="">' + esc(blank) + '</option>' : '') + opts.map(function (o) { var val = Array.isArray(o) ? o[0] : o, lab = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (val === value ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join('') + '</select>'; }
+  function knownPerson(n) { return !n || S.data.people.some(function (p) { return p.person === n; }); }
+  function ownerBlock(label, value, ph, nameAttr, teamAttr) {
+    nameAttr = nameAttr || 'owner'; teamAttr = teamAttr || 'ownerTeam';
+    return '<div class="owner-block" style="display:flex;flex-direction:column;gap:8px">' + F(label, '<input type="text" name="' + nameAttr + '" list="dl-people" autocomplete="off" value="' + esc(value || '') + '" placeholder="' + esc(ph || 'Type a name') + '" data-owner>') +
+      '<label class="f new-team" style="display:none"><span class="fl">Their team <span class="hint">new here, so we will save them</span></span>' + inSelect(teamAttr, settings().teams, '', 'Pick a team') + '</label></div>';
   }
-  function ownerWatch() {
-    var name = val('owner'), box = $('#newPerson', form); if (!box) return;
-    var known = !name || S.data.people.some(function (p) { return p.person === name; });
-    if (known) { box.innerHTML = ''; return; }
-    if (!box.innerHTML) box.innerHTML = fSelect('ownerTeam', 'Team of new person <span class="hint">saved for next time</span>', settings().teams, val('team') || '', 'Choose team');
-  }
-  function fChecks(name, label, items, selected, hint) {
-    return '<div class="f">' + label + (hint ? ' <span class="hint">' + hint + '</span>' : '') + (items.length > 6 ? '<input type="text" placeholder="Search…" data-filter="' + name + '" style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-weight:400">' : '') +
-      '<div class="checks" data-list="' + name + '">' + (items.length ? items.map(function (it) {
-        return '<label data-text="' + esc(it.text.toLowerCase()) + '"><input type="checkbox" name="' + name + '" value="' + esc(it.value) + '"' + (selected.indexOf(it.value) >= 0 ? ' checked' : '') + '> <span>' + esc(it.text) + '</span></label>';
-      }).join('') : '<span class="muted">None yet</span>') + '</div></div>';
-  }
-  form.addEventListener('input', function (e) {
-    var f = e.target.getAttribute && e.target.getAttribute('data-filter'); if (!f) return;
-    var q = e.target.value.toLowerCase();
-    form.querySelectorAll('[data-list="' + f + '"] label').forEach(function (l) { l.style.display = l.getAttribute('data-text').indexOf(q) >= 0 ? '' : 'none'; });
-  });
-  function downstream(id) { var seen = {}, st = [id]; while (st.length) { var x = taskById(st.pop()); if (!x || seen[x.id]) continue; seen[x.id] = 1; st = st.concat(x.dependents); } return seen; }
-  function taskFields(t, goalId, excludeFrom) {
-    var s = settings(), g = goalById(goalId), ex = t && t.id ? downstream(t.id) : excludeFrom ? downstream(excludeFrom) : {};
-    var others = tasksOf(goalId).filter(function (x) { return !ex[x.id]; }).map(function (x) { return { value: x.id, text: x.title + ' · due ' + fmt(x.currentDeadline) }; });
-    return fText('title', 'Task', t && t.title, '', true) +
-      '<div class="row2">' + fSelect('category', 'Category', s.categories, t && t.category, 'Choose') + fSelect('team', 'Owning team', s.teams, t && t.team, 'Choose') + '</div>' +
-      fOwner(t && t.owner) +
-      '<div class="row2">' + fDate('start', 'Start', t && t.start) + fDate('end', 'End', t && t.end) + fDate('due', 'Due date', t && t.due, t && t.revisedDue ? '(revised: ' + fmt(t.revisedDue) + ')' : '') + '</div>' +
-      fChecks('dependsOn', 'Depends on', others, (t && t.dependsOn) || [], 'must be done first') +
-      '<div class="f">Supporting teams<div class="inline-checks">' + s.teams.map(function (tm) { return '<label><input type="checkbox" name="supportingTeams" value="' + esc(tm) + '"' + (t && t.supportingTeams.indexOf(tm) >= 0 ? ' checked' : '') + '> ' + esc(tm) + '</label>'; }).join('') + '</div></div>' +
-      '<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="milestone"' + (t && t.milestone ? ' checked' : '') + '> Milestone (a key checkpoint)</label>' +
-      fArea('remarks', 'Remarks', t && t.remarks);
-  }
-  function taskWarn(goalId) {
-    return function () {
-      ownerWatch();
-      var g = goalById(goalId), due = val('due'), w = [];
-      if (due && due < S.data.today) w.push('This due date is already in the past.');
-      if (due && g && g.target && due > g.target) w.push('This is due after the goal\'s target date, ' + fmt(g.target) + '.');
-      var st = val('start'), en = val('end');
-      if (st && en && st > en) w.push('Start is after end.');
-      $('#fWarn', form).innerHTML = w.length ? '<div class="warn">' + w.join('<br>') + '</div>' : '';
-    };
-  }
-  function taskPayload() {
-    return { title: val('title'), category: val('category'), team: val('team'), owner: val('owner'), ownerTeam: val('ownerTeam'), start: val('start'), end: val('end'), due: val('due'),
-      dependsOn: checked('dependsOn'), supportingTeams: checked('supportingTeams'), milestone: val('milestone'), remarks: val('remarks') };
-  }
-  var ACT = {
-    addGoal: function () {
-      openForm('Add goal', fText('title', 'Goal', '', 'an outcome, e.g. Start Madhya Pradesh operations', true) + fText('doneMeans', 'Done means', '', 'one line everyone agrees on') +
-        '<div class="row2">' + fDate('target', 'Target date') + fText('finalMilestone', 'Final milestone', 'Goal achieved', 'e.g. Go-live') + '</div>' + fOwner(''),
-        function () { return call('addGoal', { title: val('title'), doneMeans: val('doneMeans'), target: val('target'), owner: val('owner'), ownerTeam: val('ownerTeam'), finalMilestone: val('finalMilestone') })
-          .then(function (id) { location.hash = '#/goal/' + id; return 'Goal added. Now plan backwards with Add step before.'; }); },
-        { intro: 'The goal is created with its final milestone due on the target date, ready to plan backwards from.', onInput: function () { ownerWatch(); var t = val('target'); $('#fWarn', form).innerHTML = t && t < S.data.today ? '<div class="warn">The target date is in the past.</div>' : ''; }, ok: 'Add goal' });
-    },
-    editGoal: function (el) {
-      var g = goalById(el.dataset.id);
-      openForm('Edit goal', fText('title', 'Goal', g.title, '', true) + fText('doneMeans', 'Done means', g.doneMeans) +
-        '<div class="row2">' + fDate('target', 'Target date', g.target) + fSelect('state', 'State', ['Active', 'Achieved', 'On hold', 'Dropped'], g.state) + '</div>' + fOwner(g.owner) +
-        (g.state === 'Active' && g.total ? '' : '') + '<div style="display:flex;justify-content:flex-start"><button type="button" class="btn small danger" id="rmGoal">Remove goal</button></div>',
-        function () { return call('updateGoal', { id: g.id, title: val('title'), doneMeans: val('doneMeans'), target: val('target'), state: val('state'), owner: val('owner'), ownerTeam: val('ownerTeam') }).then(function () { return 'Goal updated'; }); },
-        { intro: 'Set the state to Achieved or Dropped to take it off the Goals page. It stays in the record.', onInput: ownerWatch });
-      $('#rmGoal', form).onclick = function () {
-        var b = this;
-        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Click again to remove'; $('#fWarn', form).innerHTML = '<div class="warn">This removes the goal and its not-started tasks. A goal with started or done work cannot be removed: set it to Dropped instead.</div>'; return; }
-        call('removeGoal', { id: g.id }).then(function () { dlg.close(); location.hash = '#/'; render(); toast('Goal removed'); })
-          .catch(function (e) { $('#fErr', form).innerHTML = '<div class="err">' + esc(e.message || e) + '</div>'; });
-      };
-    },
-    addTask: function (el) {
-      var gid = el.dataset.goal;
-      openForm('Add task', taskFields(null, gid), function () { var d = taskPayload(); d.goal = gid; return call('addTask', d).then(function () { return 'Task added'; }); },
-        { intro: 'For work that runs alongside, such as hiring or licences.', onInput: taskWarn(gid), ok: 'Add task' });
-    },
-    stepBefore: function (el) {
-      var next = taskById(el.dataset.id), due = addDays(next.start || next.due, -1);
-      openForm('Add step before', taskFields({ title: '', category: '', team: '', owner: '', start: '', end: due, due: due, revisedDue: '', dependsOn: [], supportingTeams: [], milestone: false, remarks: '' }, next.goal, next.id),
-        function () { var d = taskPayload(); d.goal = next.goal; d.beforeTaskId = next.id; return call('addTask', d).then(function () { return 'Step added before ' + next.title; }); },
-        { intro: '"' + esc(next.title) + '" will depend on this new step. Its due date is set just before that step starts.', onInput: taskWarn(next.goal), ok: 'Add step' });
-    },
-    editTask: function (el) {
-      var t = taskById(el.dataset.id);
-      openForm('Edit task', taskFields(t, t.goal), function () { var d = taskPayload(); d.id = t.id; return call('updateTask', d).then(function () { return 'Task updated'; }); },
-        { intro: 'To move a deadline, use Update status and set a revised date. The original due date is kept so delays stay visible.', onInput: taskWarn(t.goal) });
-    },
-    status: function (el) {
-      var t = taskById(el.dataset.id);
-      openForm('Update status', '<p style="margin:0;font-weight:600">' + esc(t.title) + '</p><p class="muted" style="margin:0;font-size:14px">Due ' + fmt(t.due) + (t.revisedDue ? ' · revised ' + fmt(t.revisedDue) : '') + '</p>' +
-        '<div class="f">Status<div class="inline-checks">' + ['Not started', 'In progress', 'Done', 'Delayed', 'Blocked'].map(function (s) {
-          return '<label><input type="radio" name="status" value="' + s + '"' + (s === t.status ? ' checked' : '') + '> ' + status(s) + '</label>'; }).join('') + '</div></div>' +
-        '<div id="stExtra"></div>' + fArea('remarks', 'Remarks', t.remarks),
-        function () {
-          var s = form.querySelector('input[name=status]:checked').value;
-          return call('updateStatus', { id: t.id, status: s, revisedDue: val('revisedDue') !== undefined ? val('revisedDue') : t.revisedDue, delayReason: val('delayReason') !== undefined ? val('delayReason') : t.delayReason, doneOn: val('doneOn'), remarks: val('remarks') })
-            .then(function () { return 'Status saved'; });
-        },
-        { onInput: function () {
-          var s = (form.querySelector('input[name=status]:checked') || {}).value, box = $('#stExtra', form);
-          if (box.dataset.s === s) return; box.dataset.s = s;
-          box.innerHTML = s === 'Delayed' ? '<div class="row2">' + fDate('revisedDue', 'Revised due date <span class="hint">required</span>', t.revisedDue) + '</div>' + fText('delayReason', 'Delay reason', t.delayReason, 'required')
-            : s === 'Blocked' ? fText('delayReason', 'What is blocking it?', t.delayReason, 'required') + fDate('revisedDue', 'Revised due date', t.revisedDue, 'optional')
-            : s === 'Done' ? fDate('doneOn', 'Done on', t.doneOn || S.data.today) : '';
-        } });
-    },
-    removeTask: function (el) {
-      var t = taskById(el.dataset.id);
-      openForm('Remove task', '<p style="margin:0">Remove <strong>' + esc(t.title) + '</strong>? Any task that depends on it loses that link.</p>',
-        function () { return call('removeTask', { id: t.id }).then(function () { return 'Task removed'; }); }, { ok: 'Remove', danger: true });
+  function watchOwners() { $$('[data-owner]', form).forEach(function (inp) { var box = inp.closest('.owner-block, .cell'); var t = box && box.querySelector('.new-team'); if (t) t.style.display = knownPerson(inp.value.trim()) ? 'none' : ''; }); }
+  function warn(msgs) { var o = $('.warns', form); if (o) o.innerHTML = msgs.length ? '<div class="msg warn">' + msgs.map(esc).join('<br>') + '</div>' : ''; }
+
+  // ---- New goal: three short steps
+  function newGoal() {
+    var step = 1;
+    var stepper = function () { return '<div class="stepper" id="gStepper">' + ['Goal', 'Milestones', 'First tasks'].map(function (s, i) { return (i ? '<i></i>' : '') + '<span class="' + (i + 1 === step ? 'on' : i + 1 < step ? 'done' : '') + '">' + (i + 1 < step ? '✓ ' : (i + 1) + ' ') + s + '</span>'; }).join('') + '</div>'; };
+    var s = settings();
+    var body = peopleList('dl-people') +
+      '<div data-step="1" style="display:flex;flex-direction:column;gap:14px">' + F('What do you want to achieve?', inText('title', '', 'e.g. Start Madhya Pradesh operations')) +
+      F('How will you know it is done?', inText('doneMeans', '', 'e.g. First shift running at the MP site'), 'one line everyone can agree on') +
+      '<div class="row2">' + F('Target date', inDate('target', '')) + F('Priority', inSelect('priority', L.PRIORITIES, 'Medium')) + '</div>' +
+      '<div class="row2">' + ownerBlock('Goal owner', '', 'Who is accountable?') + F('Area', inSelect('area', s.areas, '', 'Pick an area')) + '</div></div>' +
+      '<div data-step="2" style="display:none;flex-direction:column;gap:10px"><div class="msg info" id="msHelp"></div><div class="reprow ms2 rephead"><span>Milestone</span><span>Date</span><span></span></div><div id="msRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
+      '<button type="button" class="link" style="align-self:flex-start" data-act="wizAddMs">' + '+ Add another milestone</button></div>' +
+      '<div data-step="3" style="display:none;flex-direction:column;gap:10px"><p class="muted" style="margin:0">Add the first few tasks now, or skip and add them from the goal page.</p><div class="reprow tk4 rephead"><span>Task</span><span>Owner</span><span>Due</span><span>Milestone</span><span></span></div><div id="tkRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
+      '<button type="button" class="link" style="align-self:flex-start" data-act="wizAddTk">+ Add another task</button></div><div class="warns"></div>';
+    function msRow(t, d) { return '<div class="reprow ms2"><div class="cell">' + inText('msTitle', t, 'e.g. Equipment ordered') + '</div><div class="cell">' + inDate('msDue', d) + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
+    function msOptions() { return $$('#msRows .reprow', form).map(function (r, i) { var t = r.querySelector('[name=msTitle]').value.trim(); return t ? [String(i), t] : null; }).filter(Boolean); }
+    function tkRow() { return '<div class="reprow tk4"><div class="cell">' + inText('tkTitle', '', 'e.g. Get vendor quotes') + '</div><div class="cell">' + '<input type="text" name="tkOwner" list="dl-people" autocomplete="off" placeholder="Owner" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('tkTeam', settings().teams, '', 'Their team') + '</label></div><div class="cell">' + inDate('tkDue', '') + '</div><div class="cell">' + inSelect('tkMs', msOptions(), '', 'None') + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
+    wiz = { addMs: function () { var target = v('target'); $('#msRows', form).insertAdjacentHTML('beforeend', msRow('', '')); }, addTk: function () { $('#tkRows', form).insertAdjacentHTML('beforeend', tkRow()); } };
+    function go(n) {
+      step = n;
+      $$('[data-step]', form).forEach(function (el) { el.style.display = +el.dataset.step === step ? 'flex' : 'none'; });
+      $('#gStepper', form).outerHTML = stepper();
+      $('[data-ok]', form).textContent = step === 3 ? 'Create goal' : step === 2 ? 'Next: first tasks' : 'Next: milestones';
+      $('[data-cancel]', form).textContent = step === 1 ? 'Cancel' : 'Back';
+      $('[data-cancel]', form).onclick = function () { if (step === 1) dlg.close(); else go(step - 1); };
+      $('.skip', form).style.display = step === 1 ? 'none' : '';
+      $('.skip', form).textContent = step === 2 ? 'Skip milestones' : 'Skip and create';
+      if (step === 2) {
+        $('#msHelp', form).innerHTML = 'Work backwards from <b>' + esc(fmt(v('target'))) + '</b>. Start with the last checkpoint before the goal is done, then add the ones before it.';
+        if (!$('#msRows .reprow', form)) $('#msRows', form).innerHTML = msRow('', v('target')) + msRow('', '');
+      }
+      if (step === 3) {
+        var opts = msOptions();
+        $$('[name=tkMs]', form).forEach(function (sel) { var cur = sel.value; sel.innerHTML = '<option value="">None</option>' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); });
+        if (!$('#tkRows .reprow', form)) $('#tkRows', form).innerHTML = tkRow() + tkRow();
+      }
+      var f = $('[data-step="' + step + '"] input', form); if (f) f.focus();
     }
-  };
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-act]');
-    if (b && ACT[b.dataset.act]) { e.preventDefault(); ACT[b.dataset.act](b); }
-  });
-  document.addEventListener('change', function (e) { if (e.target.id === 'teamPick') location.hash = '#/team/' + encodeURIComponent(e.target.value); });
-
-  $('#editToggle').onclick = function () {
-    if (S.editing) return setEditing(false);
-    if (DEMO) { S.passcode = 'demo'; return setEditing(true); }
-    var saved = store.getItem(LS.pass);
-    if (saved) { S.passcode = saved; return setEditing(true); }
-    openForm('Edit mode', '<label class="f">Edit passcode <span class="hint">asked once on this device</span><input type="password" name="pass" autocomplete="current-password"></label>',
-      function () { S.passcode = val('pass'); return call('checkPasscode', {}).then(function () { store.setItem(LS.pass, S.passcode); S.editing = true; store.setItem(LS.edit, '1'); return 'Edit mode on'; }); },
-      { intro: 'Only the strategy team has the passcode. Everyone else can still view everything.', ok: 'Unlock' });
-  };
-  $('#refresh').onclick = function () { start(true); };
-  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
-  var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { var r = route(); if (r.name === 'goal') drawRoute(r.id); }, 150); });
-
-  function gate(wrong) {
-    chrome();
-    app.innerHTML = '<form class="card gate" id="gateForm"><h1 class="page" style="font-size:28px">Goal Tracker</h1><p class="sub">Type the view code your strategy team shared. You only need to do this once on this device.</p>' +
-      (wrong ? '<div class="err" style="margin-top:12px">That code did not work.</div>' : '') +
-      '<label class="f" style="margin-top:16px">View code<input type="password" name="code" autocomplete="off" required></label><button class="btn primary" style="margin-top:14px;width:100%">Open</button></form>';
-    $('#gateForm').onsubmit = function (e) { e.preventDefault(); store.setItem(LS.view, this.elements.code.value.trim()); start(); };
-  }
-  function start(refresh) {
-    if (refresh) toast('Refreshing…');
-    load().then(function () {
-      if (!DEMO && store.getItem(LS.edit) && store.getItem(LS.pass)) { S.passcode = store.getItem(LS.pass); S.editing = true; }
-      if (DEMO && store.getItem(LS.edit)) { S.passcode = 'demo'; S.editing = true; }
-      render(); if (refresh) toast('Up to date');
-    }).catch(function (e) {
-      if (e && e.gate) return gate(e.wrong);
-      app.innerHTML = '<div class="card empty">Could not load the data. ' + esc(e && e.message || e) + ' <button class="btn" type="button" onclick="location.reload()">Try again</button></div>';
+    function payload(skipMs) {
+      var ms = skipMs ? [] : $$('#msRows .reprow', form).map(function (r) { return { title: r.querySelector('[name=msTitle]').value.trim(), due: r.querySelector('[name=msDue]').value }; });
+      var tasks = step < 3 ? [] : $$('#tkRows .reprow', form).map(function (r) { return { title: r.querySelector('[name=tkTitle]').value.trim(), owner: r.querySelector('[name=tkOwner]').value.trim(), ownerTeam: r.querySelector('[name=tkTeam]').value, due: r.querySelector('[name=tkDue]').value, milestoneIndex: r.querySelector('[name=tkMs]').value }; })
+        .filter(function (t) { return t.title; });
+      tasks.forEach(function (t) { if (t.milestoneIndex === '') delete t.milestoneIndex; if (!t.owner) throw new Error('Add an owner for "' + t.title + '".'); if (!t.due) throw new Error('Add a due date for "' + t.title + '".'); });
+      ms.forEach(function (m) { if (m.title && !m.due) throw new Error('Add a date for the milestone "' + m.title + '".'); });
+      return { title: v('title'), doneMeans: v('doneMeans'), target: v('target'), owner: v('owner'), ownerTeam: v('ownerTeam'), area: v('area'), priority: v('priority'), milestones: ms, tasks: tasks };
+    }
+    function create(skipMs) {
+      return save('addGoal', payload(skipMs)).then(function (id) { location.hash = '#/goal/' + id; return 'Goal created. Keep planning from here.'; });
+    }
+    openDialog({ title: 'Create a goal', intro: 'Start with the outcome and the date. You will plan backwards from there.', stepper: stepper(), body: body, ok: 'Next: milestones',
+      left: '<button type="button" class="btn ghost skip" style="display:none">Skip</button>',
+      onOpen: function () {
+        $('.skip', form).onclick = function () { showErr(''); Promise.resolve().then(function () { return create(step === 2); }).then(function (msg) { dlg.close(); toast(msg); }).catch(function (e) { if (!e || !e.cancelled) showErr(e.message); }); };
+      },
+      onInput: function () {
+        watchOwners();
+        var w = [], t = v('target');
+        if (step === 1 && t && t < S.today) w.push('The target date is in the past.');
+        if (step === 2) $$('[name=msDue]', form).forEach(function (el) { if (el.value && t && el.value > t) w.push('A milestone is dated after the target date (' + fmt(t) + ').'); });
+        warn(uniq(w));
+      },
+      onSubmit: function () {
+        if (step === 1) {
+          if (!v('title')) throw new Error('Give the goal a name, for example "Start Madhya Pradesh operations".');
+          if (!v('target')) throw new Error('Pick a target date. Everything else is planned back from it.');
+          if (!v('owner')) throw new Error('Every goal needs an owner.');
+          if (!knownPerson(v('owner')) && !v('ownerTeam')) throw new Error(v('owner') + ' is new here. Pick their team so we can save them for next time.');
+          go(2); return false;
+        }
+        if (step === 2) { payload(false); go(3); return false; }
+        return create(false);
+      }
     });
   }
+  var wiz = null;
+
+  function editGoal(id) {
+    var g = M.g[id], s = settings();
+    openDialog({ title: 'Edit goal', body: peopleList('dl-people') + F('Goal', inText('title', g.title)) + F('Done when', inText('doneMeans', g.doneMeans)) +
+      '<div class="row2">' + F('Target date', inDate('target', g.target)) + F('Priority', inSelect('priority', L.PRIORITIES, g.priority)) + '</div>' +
+      '<div class="row2">' + ownerBlock('Goal owner', g.owner) + F('Area', inSelect('area', s.areas, g.area, 'No area')) + '</div>' +
+      F('State', inSelect('state', [['Active', 'Active'], ['Achieved', 'Achieved'], ['On hold', 'On hold'], ['Dropped', 'Dropped']], g.state), 'achieved, paused and dropped goals move to their own tab') + '<div class="warns"></div>',
+      left: '<button type="button" class="btn ghost danger sm" data-act="deleteGoal" data-id="' + esc(g.id) + '">' + icon('trash', 15) + 'Delete goal</button>',
+      onInput: function () { watchOwners(); },
+      onSubmit: function () {
+        return save('updateGoal', { id: g.id, title: v('title'), doneMeans: v('doneMeans'), target: v('target'), priority: v('priority'), owner: v('owner'), ownerTeam: v('ownerTeam'), area: v('area'), state: v('state') })
+          .then(function () { if (v('state') !== 'Active' && g.state === 'Active') { location.hash = '#/goals'; return 'Goal marked ' + v('state').toLowerCase() + '.'; } return 'Goal saved'; });
+      } });
+  }
+  function msForm(o) {
+    var g = M.g[o.goal], m = o.id ? M.m[o.id] : null;
+    var goalPick = !o.goal ? F('Goal', inSelect('goal', goalsActive().map(function (x) { return [x.id, x.title]; }), '', 'Pick a goal')) : '';
+    openDialog({ title: m ? 'Edit milestone' : 'Add a milestone', intro: o.before ? 'This checkpoint has to land before <b>' + esc(o.before.title) + '</b> (' + esc(fmt(o.before.due)) + ').' : m ? '' : 'A checkpoint on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '.',
+      body: goalPick + F('Milestone', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + '<div class="warns"></div>',
+      ok: m ? 'Save' : 'Add milestone',
+      left: m ? '<button type="button" class="btn ghost danger sm" data-act="deleteMs" data-id="' + esc(m.id) + '">' + icon('trash', 15) + 'Delete</button>' : '',
+      onInput: function () { var gg = M.g[o.goal || v('goal')], d = v('due'), w = []; if (gg && d && d > gg.target) w.push('This is after the goal\'s target date, ' + fmt(gg.target) + '.'); if (o.before && d && d > o.before.due) w.push('This is after "' + o.before.title + '".'); warn(w); },
+      onSubmit: function () {
+        if (m) return save('updateMilestone', { id: m.id, title: v('title'), due: v('due') }).then(function () { return 'Milestone saved'; });
+        var gid = o.goal || v('goal'); if (!gid) throw new Error('Pick the goal this milestone belongs to.');
+        return save('addMilestone', { goal: gid, title: v('title'), due: v('due') }).then(function () { if (!o.goal) location.hash = '#/goal/' + gid; return 'Milestone added'; });
+      } });
+  }
+  function taskForm(o) {
+    var t = o.id ? M.t[o.id] : null;
+    var type = t ? t.type : o.type || 'Task';
+    var gid = t ? t.goal : o.goal || '';
+    var s = settings();
+    function depOptions(g) {
+      var ex = {}; if (t) { var st = [t.id]; while (st.length) { var x = M.t[st.pop()]; if (!x || ex[x.id]) continue; ex[x.id] = 1; st = st.concat(x.dependents); } }
+      return tasksOf(g).filter(function (x) { return !ex[x.id] && (!o.before || x.id !== o.before.id); }).sort(by(function (x) { return x.currentDeadline; }));
+    }
+    function depsHtml(g) {
+      var list = depOptions(g), sel = t ? t.dependsOn : [];
+      return list.length ? '<div class="checks">' + list.map(function (x) { return '<label><input type="checkbox" name="dependsOn" value="' + esc(x.id) + '"' + (sel.indexOf(x.id) >= 0 ? ' checked' : '') + '> <span>' + esc(x.title) + ' <span class="muted">· ' + esc(fmtS(x.currentDeadline)) + '</span></span></label>'; }).join('') + '</div>' : '<span class="muted" style="font-weight:400">No other tasks in this goal yet.</span>';
+    }
+    function msSelect(g, val) { return inSelect('milestone', msOf(g).map(function (m) { return [m.id, m.title + ' · ' + fmtS(m.due)]; }), val, 'Not in a milestone'); }
+    var body = peopleList('dl-people') +
+      (t ? '' : '<div class="typeseg" role="radiogroup" aria-label="Type"><label><input type="radio" name="type" value="Task"' + (type === 'Task' ? ' checked' : '') + '>Task</label><label><input type="radio" name="type" value="Approval"' + (type === 'Approval' ? ' checked' : '') + '>Approval</label></div>') +
+      '<div class="typeHint msg info" style="display:none">An approval is a sign-off someone has to give. The owner is the approver, and the tracker flags it when it waits too long.</div>' +
+      '<label class="f"><span class="lblTitle">' + (type === 'Approval' ? 'What needs approving?' : 'Task') + '</span>' + inText('title', t ? t.title : '', type === 'Approval' ? 'e.g. Business Head approval for parts budget' : 'e.g. Place parts order') + '</label>' +
+      (o.goal || t ? '' : F('Goal', inSelect('goal', goalsActive().map(function (x) { return [x.id, x.title]; }), gid, 'Pick a goal'))) +
+      '<div class="row2"><div id="msBox">' + F('Milestone', msSelect(gid, t ? t.milestone : o.milestone || '')) + '</div>' + ownerBlock(type === 'Approval' ? 'Approver' : 'Owner', t ? t.owner : '', type === 'Approval' ? 'Who signs off?' : 'Who does the work?') + '</div>' +
+      '<div class="row2">' + F('Start date', inDate('start', t ? t.start : ''), 'optional') + F(t && t.revisedDue ? 'Planned due date' : 'Due date', inDate('due', t ? t.due : o.due || ''), t && t.revisedDue ? 'now expected ' + fmtS(t.revisedDue) : '') + '</div>' +
+      '<div class="f"><span class="fl">Can\'t start until <span class="hint">tasks that must be done first</span></span><div id="depBox">' + depsHtml(gid) + '</div></div>' +
+      '<div class="f"><span class="fl">Supporting teams <span class="hint">optional</span></span><div class="pickchips">' + s.teams.map(function (tm) { return '<label><input type="checkbox" name="supportingTeams" value="' + esc(tm) + '"' + (t && t.supportingTeams.indexOf(tm) >= 0 ? ' checked' : '') + '><span>' + esc(tm) + '</span></label>'; }).join('') + '</div></div>' +
+      F('Notes', '<textarea name="remarks" placeholder="Anything the owner should know">' + esc(t ? t.remarks : '') + '</textarea>', 'optional') + '<div class="warns"></div>';
+    var lastGoal = gid;
+    openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a step before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
+      intro: o.before ? '<b>' + esc(o.before.title) + '</b> will wait for this step. Its due date is set just before that one starts.' : t ? (t.revisedDue ? 'To move the date, change the status to Delayed. The first planned date is kept so delays stay visible.' : '') : 'One piece of work, one owner, one due date.',
+      body: body, ok: t ? 'Save changes' : o.before ? 'Add step' : type === 'Approval' ? 'Add approval' : 'Add task',
+      onInput: function (e) {
+        watchOwners();
+        var ty = v('type') || type, g = o.goal || (t && t.goal) || v('goal');
+        $('.lblTitle', form).textContent = ty === 'Approval' ? 'What needs approving?' : 'Task';
+        $('.typeHint', form).style.display = ty === 'Approval' && !t ? '' : 'none';
+        var ob = $('.owner-block .fl', form); if (ob && ob.firstChild) ob.firstChild.textContent = ty === 'Approval' ? 'Approver' : 'Owner';
+        if (!t) $('[data-ok]', form).textContent = o.before ? 'Add step' : ty === 'Approval' ? 'Add approval' : 'Add task';
+        if (g !== lastGoal) { lastGoal = g; $('#msBox', form).innerHTML = F('Milestone', msSelect(g, '')); $('#depBox', form).innerHTML = depsHtml(g); }
+        var w = [], due = v('due'), gg = M.g[g], mm = M.m[v('milestone')];
+        if (due && due < S.today && !t) w.push('This due date is already in the past.');
+        if (due && mm && due > mm.due) w.push('This is due after its milestone, ' + mm.title + ' (' + fmt(mm.due) + ').');
+        else if (due && gg && due > gg.target) w.push('This is due after the goal\'s target date, ' + fmt(gg.target) + '.');
+        warn(w);
+      },
+      onSubmit: function () {
+        var d = { title: v('title'), owner: v('owner'), ownerTeam: v('ownerTeam'), milestone: v('milestone') || '', start: v('start'), due: v('due'), dependsOn: checked('dependsOn'), supportingTeams: checked('supportingTeams'), remarks: v('remarks') };
+        if (t) { d.id = t.id; return save('updateTask', d).then(function () { return 'Changes saved'; }); }
+        d.goal = o.goal || v('goal'); d.type = v('type') || type;
+        if (!d.goal) throw new Error('Pick the goal this belongs to.');
+        if (o.before) d.beforeTaskId = o.before.id;
+        return save('addTask', d).then(function (id) { if (!o.goal) location.hash = '#/goal/' + d.goal; setTimeout(function () { flash(id); }, 80); return (d.type === 'Approval' ? 'Approval' : 'Task') + ' added'; });
+      } });
+  }
+  function flash(id) { var el = $('.trow[data-panel="' + id + '"]'); if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
+
+  // ---- Status changes: one tap, with a short form only where a reason or a date is needed
+  var NEEDS_DETAIL = { 'Delayed': 1, 'Blocked': 1, 'Sent back': 1 };
+  function setStatus(id, status) {
+    var t = M.t[id]; if (!t || t.status === status) return;
+    if (NEEDS_DETAIL[status]) return statusForm(t, status);
+    var before = { id: t.id, status: t.status, revisedDue: t.revisedDue, delayReason: t.delayReason, doneOn: t.doneOn };
+    save('updateStatus', { id: t.id, status: status }).then(function () {
+      toast('"' + t.title + '" is now ' + status.toLowerCase() + '.', { undo: function () { save('updateStatus', before).then(function () { toast('Undone'); }, fail); } });
+    }, fail);
+  }
+  function fail(e) { if (e && e.cancelled) return; toast(e && e.message || String(e), { error: true }); }
+  function statusForm(t, status) {
+    var copy = {
+      'Delayed': { title: 'Mark as delayed', intro: 'Pick the new date and say why. The first planned date (' + esc(fmt(t.due)) + ') is kept, so the delay stays visible.', reason: 'Why is it late?', ph: 'e.g. Vendor moved the delivery by two weeks', ok: 'Mark as delayed' },
+      'Blocked': { title: 'Mark as blocked', intro: 'Say what is in the way, so someone can help clear it. It shows at the top of Needs attention.', reason: 'What is in the way?', ph: 'e.g. Waiting for the state inspector\'s visit', ok: 'Mark as blocked' },
+      'Sent back': { title: 'Send back', intro: 'Say why it was sent back and what needs to change before it can be approved.', reason: 'Why was it sent back?', ph: 'e.g. Needs a third vendor quote', ok: 'Send back' }
+    }[status];
+    openDialog({ title: copy.title, intro: '<b>' + esc(t.title) + '</b>. ' + copy.intro,
+      body: (status === 'Delayed' ? F('New date', inDate('revisedDue', t.revisedDue || ''), 'when it will be done now') : '') + F(copy.reason, inText('delayReason', t.status === status ? t.delayReason : '', copy.ph)) +
+        (status === 'Blocked' ? F('New date', inDate('revisedDue', t.revisedDue || ''), 'optional, if the date moves') : ''),
+      ok: copy.ok,
+      onSubmit: function () {
+        var d = { id: t.id, status: status, delayReason: v('delayReason') }; if (v('revisedDue') !== undefined) d.revisedDue = v('revisedDue');
+        return save('updateStatus', d).then(function () { return 'Saved. The team can see why.'; });
+      } });
+  }
+  function statusMenu(btn) {
+    var t = M.t[btn.dataset.id]; if (!t) return;
+    var list = t.type === 'Approval' ? L.APPROVAL_STATUSES : L.TASK_STATUSES;
+    openMenu(btn, '<div class="menu compact" role="menu">' + list.map(function (s) {
+      return '<button type="button" role="menuitem" data-act="setStatus" data-id="' + esc(t.id) + '" data-status="' + esc(s) + '"><span class="pill t-' + STATUS_TONE[s] + '" style="pointer-events:none"><span class="d"></span>' + esc(s) + '</span>' + (s === t.status ? '<span style="margin-left:auto;color:var(--accent)">' + icon('check', 15) + '</span>' : '') + '</button>';
+    }).join('') + '</div>');
+  }
+  function newMenu(btn) {
+    var hasGoals = goalsActive().length > 0;
+    var row = function (act, ic, b, sm, dis) { return '<button type="button" role="menuitem" data-act="' + act + '"' + (dis ? ' disabled style="opacity:.5;cursor:not-allowed"' : '') + '><span class="ico">' + icon(ic, 16) + '</span><span><b>' + b + '</b><small>' + sm + '</small></span></button>'; };
+    openMenu(btn, '<div class="menu" role="menu">' + row('newGoal', 'goal', 'Goal', 'An outcome the business commits to, with a date.') +
+      row('newMs', 'ms', 'Milestone', hasGoals ? 'A checkpoint on the way to a goal.' : 'Create a goal first.', !hasGoals) +
+      row('newTask', 'tasks', 'Task', hasGoals ? 'One piece of work, one owner, one due date.' : 'Create a goal first.', !hasGoals) +
+      row('newApproval', 'approve', 'Approval', hasGoals ? 'A sign-off someone has to give before work moves on.' : 'Create a goal first.', !hasGoals) + '</div>', true);
+  }
+  var menuEl = null, menuBtn = null;
+  function openMenu(btn, html, below) {
+    closeMenu();
+    var wrap = document.createElement('div'); wrap.innerHTML = html; menuEl = wrap.firstChild; menuBtn = btn;
+    document.body.appendChild(menuEl);
+    var r = btn.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+    var left = Math.min(r.left, window.innerWidth - w - 12), top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8 && r.top - h - 6 > 8) top = r.top - h - 6;
+    menuEl.style.left = (left + window.scrollX) + 'px'; menuEl.style.top = (top + window.scrollY) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+    var f = menuEl.querySelector('button:not([disabled])'); if (f) f.focus();
+  }
+  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } if (menuBtn) { menuBtn.setAttribute('aria-expanded', 'false'); menuBtn = null; } }
+
+  // ================================================================ events
+  function currentGoal() { var r = route(); return r.name === 'goal' && M.g[r.id] && M.g[r.id].state === 'Active' ? r.id : ''; }
+  var ACT = {
+    newGoal: function () { newGoal(); },
+    newMs: function () { msForm({ goal: currentGoal() }); },
+    newTask: function () { taskForm({ goal: currentGoal() }); },
+    newApproval: function () { taskForm({ goal: currentGoal(), type: 'Approval' }); },
+    addTask: function (b) { taskForm({ goal: b.dataset.goal || currentGoal(), milestone: b.dataset.ms || '', type: b.dataset.type || 'Task' }); },
+    addMs: function (b) { msForm({ goal: b.dataset.goal }); },
+    addMsBefore: function (b) { var m = M.m[b.dataset.id]; msForm({ goal: m.goal, before: m, due: L.addDays(m.due, -14) }); },
+    editMs: function (b) { var m = M.m[b.dataset.id]; msForm({ goal: m.goal, id: m.id }); },
+    editGoal: function (b) { editGoal(b.dataset.id); },
+    editTask: function (b) { taskForm({ id: b.dataset.id }); },
+    addBefore: function (b) { var t = M.t[b.dataset.id]; taskForm({ goal: t.goal, milestone: t.milestone, before: t, due: L.addDays(t.start || t.due, -1) }); },
+    statusMenu: function (b) { statusMenu(b); },
+    setStatus: function (b) { closeMenu(); setStatus(b.dataset.id, b.dataset.status); },
+    closePanel: function () { closePanel(); },
+    deleteTask: function (b) {
+      var t = M.t[b.dataset.id];
+      openDialog({ title: 'Delete this task?', intro: '<b>' + esc(t.title) + '</b> will be removed. Any task waiting on it stops waiting. This cannot be undone.', body: '', ok: 'Delete task', danger: true,
+        onSubmit: function () { return save('removeTask', { id: t.id }).then(function () { closePanel(); return 'Task deleted'; }); } });
+    },
+    deleteMs: function (b) {
+      var m = M.m[b.dataset.id];
+      openDialog({ title: 'Delete this milestone?', intro: '<b>' + esc(m.title) + '</b> will be removed. Its tasks are kept and move to "Not in a milestone".', body: '', ok: 'Delete milestone', danger: true,
+        onSubmit: function () { return save('removeMilestone', { id: m.id }).then(function () { return 'Milestone deleted'; }); } });
+    },
+    deleteGoal: function (b) {
+      var g = M.g[b.dataset.id];
+      openDialog({ title: 'Delete this goal?', intro: '<b>' + esc(g.title) + '</b> and all its milestones and tasks will be removed. If work has started, mark it as Dropped instead so the record is kept.', body: '', ok: 'Delete goal', danger: true,
+        onSubmit: function () { return save('removeGoal', { id: g.id }).then(function () { location.hash = '#/goals'; return 'Goal deleted'; }); } });
+    },
+    goalNote: function (b) { var el = $('#goalNote'), txt = el.value.trim(); if (!txt) return el.focus(); save('addNote', { goal: b.dataset.goal, text: txt }).then(function () { $('#goalNote').value = ''; toast('Update posted'); }, fail); },
+    panelNote: function (b) { var el = $('#panelNote'), txt = el.value.trim(); if (!txt) return el.focus(); el.value = ''; save('addNote', { item: b.dataset.id, text: txt }).then(function () { toast('Update posted'); }, function (e) { el.value = txt; fail(e); }); },
+    quick: function (b) { S.tf.quick = b.dataset.q; render(); },
+    clearFilters: function () { S.tf.goal = S.tf.team = S.tf.person = S.tf.q = ''; render(); },
+    wizAddMs: function () { wiz && wiz.addMs(); },
+    wizAddTk: function () { wiz && wiz.addTk(); },
+    wizRemove: function (b) { var r = b.closest('.reprow'); if (r) r.remove(); },
+    resetDemo: function () { S.base = clone(SAMPLE_DATA); recompute(); closePanel(); refresh(); toast('Sample data reset'); },
+    reload: function () { load().then(function () { refresh(); toast('Up to date'); }, fail); },
+    lock: function () { S.passcode = ''; store.del(LS.pass); footer(); toast('Editing locked on this device'); }
+  };
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (menuEl && !menuEl.contains(t) && !(menuBtn && menuBtn.contains(t))) closeMenu();
+    var a = t.closest && t.closest('[data-act]');
+    if (a && ACT[a.dataset.act]) { if (a.disabled) return; e.preventDefault(); e.stopPropagation(); ACT[a.dataset.act](a); return; }
+    var p = t.closest && t.closest('[data-panel]');
+    if (p) { e.preventDefault(); openPanel(p.dataset.panel); return; }
+    if (t.closest && t.closest('[data-close]')) closePanel();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (menuEl) { var b = menuBtn; closeMenu(); if (b) b.focus(); } else if (S.panel && !dlg.open && !$('#unlock').open) closePanel(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('trow')) { e.preventDefault(); openPanel(e.target.dataset.panel); }
+  });
+  $('#newBtn').onclick = function (e) { e.stopPropagation(); if (menuEl && menuBtn === this) closeMenu(); else newMenu(this); };
+  $('#scrim').onclick = closePanel;
+  function onFilter(e) {
+    var k = e.target.dataset && e.target.dataset.filter; if (!k) return;
+    var p = k.split('.'); S[p[0]][p[1]] = e.target.value; render();
+  }
+  document.addEventListener('change', function (e) { if (e.target.dataset && e.target.dataset.filter && e.target.tagName === 'SELECT') onFilter(e); });
+  document.addEventListener('input', function (e) { if (e.target.dataset && e.target.dataset.filter && e.target.tagName === 'INPUT') onFilter(e); });
+  window.addEventListener('hashchange', function () { closeMenu(); if (S.panel && !M.t[S.panel]) closePanel(); render(); });
+
+  // ================================================================ start
+  function gate(wrong) {
+    $('#nav').innerHTML = ''; footer();
+    app.innerHTML = '<form class="card gate enter" id="gateForm"><div class="brand-mark" style="width:40px;height:40px;border-radius:12px">' + '<svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 11l3.5-3.5 2.5 2.5 5-5.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+      '<h1 class="title" style="font-size:22px">Welcome to Goal Tracker</h1><p class="muted" style="margin:0">Enter the view code your team shared with you. You only need to do this once on this device.</p>' +
+      (wrong ? '<div class="msg err">That code did not work. Check it and try again.</div>' : '') +
+      '<label class="f">View code<input type="password" name="code" autocomplete="current-password" required></label><button class="btn primary" type="submit" style="justify-content:center">Open the tracker</button></form>';
+    var f = $('#gateForm'); f.elements.code.focus();
+    f.onsubmit = function (e) { e.preventDefault(); var c = f.elements.code.value.trim(); if (!c) return; store.set(LS.view, c); start(); };
+  }
+  function skeleton() {
+    app.innerHTML = '<div class="skel" style="height:16px;width:180px"></div><div class="skel" style="height:34px;width:340px;margin-top:12px"></div><div class="skel" style="height:18px;width:520px;max-width:100%;margin-top:12px"></div>' +
+      '<div class="stats">' + '<div class="skel" style="height:96px"></div>'.repeat(4) + '</div><div class="cols section"><div class="skel" style="height:360px"></div><div class="skel" style="height:360px"></div></div>';
+  }
+  function start() {
+    banner(); skeleton();
+    load().then(function () { S.lastRoute = ''; refresh(); }).catch(function (e) {
+      if (e && e.gate) return gate(e.wrong);
+      app.innerHTML = '<div class="card empty"><h3>We could not load the tracker</h3><p>' + esc(e && e.message || 'Check your internet connection, then try again.') + '</p><div class="actions"><button class="btn primary" type="button" onclick="location.reload()">Try again</button></div></div>';
+    });
+  }
+  // refresh quietly when someone comes back to the tab after a while
+  document.addEventListener('visibilitychange', function () {
+    if (DEMO || document.hidden || !S.loadedAt || S.saving || dlg.open) return;
+    if (new Date() - S.loadedAt > 5 * 60 * 1000) load().then(refresh, function () {});
+  });
   start();
 })();
