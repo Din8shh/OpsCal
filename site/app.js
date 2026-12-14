@@ -78,7 +78,7 @@ var store = (function () {
     return { areas: st.areas && st.areas.length ? st.areas : ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'], teams: teams };
   }
 
-  var STATUS_TONE = { 'Done': 'green', 'Approved': 'green', 'In progress': 'blue', 'Waiting': 'violet', 'Not started': 'grey', 'Delayed': 'amber', 'Blocked': 'red', 'Sent back': 'red' };
+  var STATUS_TONE = { 'Done': 'green', 'Approved': 'green', 'In progress': 'blue', 'Waiting': 'violet', 'Not started': 'grey', 'Delayed': 'amber', 'Blocked': 'red', 'Sent back': 'red', 'Cancelled': 'grey' };
   var HEALTH_TONE = { 'On track': 'green', 'At risk': 'amber', 'Off track': 'red', 'Achieved': 'green', 'On hold': 'grey', 'Dropped': 'grey', 'Done': 'green', 'Late': 'red' };
   var BAR_CLASS = { green: 's-done', blue: 's-prog', violet: 's-appr', grey: 's-todo', amber: 's-late', red: 's-block' };
   var DOT = { green: 'var(--green)', blue: 'var(--blue)', violet: 'var(--violet)', grey: 'var(--grey)', amber: 'var(--amber)', red: 'var(--red)' };
@@ -133,11 +133,15 @@ var store = (function () {
     }
     var code = store.get(LS.view);
     if (!code) return Promise.reject({ gate: true });
-    return fetch(API + '?code=' + encodeURIComponent(code) + (S.passcode ? '&pass=' + encodeURIComponent(S.passcode) : '')).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok) { if (j.error === 'wrong-view-code') { store.del(LS.view); throw { gate: true, wrong: true }; } throw new Error(j.error); }
-      fromServer(j.data); recompute();
+    // With the edit passcode (never put in the web address) the Sheet also sends confidential goals
+    var req = S.passcode ? post('load', {}).then(function (j) { if (!j.ok && j.error === 'wrong-passcode') { S.passcode = ''; store.del(LS.pass); return getView(code); } return j; }) : getView(code);
+    return req.then(function (j) {
+      if (!j.ok) { if (j.error === 'wrong-view-code') { store.del(LS.view); throw { gate: true, wrong: true }; } throw new Error(errText(j.error)); }
+      fromServer(j.data); replayPending(); recompute();
     });
   }
+  function getView(code) { return fetch(API + '?code=' + encodeURIComponent(code)).then(function (r) { return r.json(); }); }
+  function errText(e) { return e === 'locked' ? 'Too many wrong codes were tried in the last hour, so the tracker is locked for now. Try again in an hour.' : e; }
   function nowStamp() { var d = new Date(); var p = function (n) { return (n < 10 ? '0' : '') + n; }; return S.today + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
   function post(action, data, passcode) {
     return fetch(API, { method: 'POST', body: JSON.stringify({ passcode: passcode || S.passcode, who: S.who, action: action, data: data }) })
@@ -145,24 +149,55 @@ var store = (function () {
   }
 
   // Save a change: check who is saving, show it at once, then write it to the Sheet in order.
-  var queue = Promise.resolve();
+  // New records get a guessed ID at once. The Sheet gives out the real one (someone else may have taken the guess),
+  // so every change still waiting to be sent, the open panel and the address are switched to the real IDs.
+  var queue = Promise.resolve(), pending = [], idMap = {};
+  function remap(x) {
+    if (typeof x === 'string') return idMap[x] || x;
+    if (Array.isArray(x)) return x.map(remap);
+    if (x && typeof x === 'object') { var o = {}; for (var k in x) o[k] = remap(x[k]); return o; }
+    return x;
+  }
+  function learnIds(mine, theirs) {
+    if (!mine || !theirs) return;
+    var fresh = {};
+    ['goals', 'milestones', 'tasks', 'groups'].forEach(function (k) {
+      (mine[k] || []).forEach(function (id, i) { var real = (theirs[k] || [])[i]; if (real && real !== id) fresh[id] = real; });
+    });
+    if (!Object.keys(fresh).length) return;
+    for (var k in idMap) if (fresh[idMap[k]]) idMap[k] = fresh[idMap[k]];
+    for (var f in fresh) idMap[f] = fresh[f];
+    if (S.panel && fresh[S.panel]) S.panel = fresh[S.panel];
+    var h = location.hash, h2 = h.replace(/[GMT]-\d+/g, function (id) { return fresh[id] || id; });
+    if (h2 !== h) history.replaceState(null, '', h2);
+  }
+  // Changes not yet confirmed by the Sheet are shown on top of what it last sent
+  function replayPending() {
+    pending.forEach(function (p) { try { GoalActions.run(S.base, p.action, remap(p.data), p.ctx); } catch (e) {} });
+  }
   function save(action, data) {
     return unlock().then(function () {
-      var prev = S.base, next = clone(S.base);
-      var result = GoalActions.run(next, action, data, { today: S.today, now: nowStamp(), who: S.who || (DEMO ? 'You' : '') }); // throws on bad input
+      var prev = S.base, next = clone(S.base), ctx = { today: S.today, now: nowStamp(), who: S.who || (DEMO ? 'You' : '') };
+      var snap = GoalActions.snapshot(next);
+      var result = GoalActions.run(next, action, data, ctx); // throws on bad input
+      var mine = GoalActions.created(snap, next);
       S.base = next; recompute(); refresh();
       if (DEMO) return result;
+      var item = { action: action, data: data, ctx: ctx };
+      pending.push(item);
       S.saving++; footer();
-      queue = queue.then(function () { return post(action, data); }).then(function (j) {
+      queue = queue.then(function () { return post(action, remap(data)); }).then(function (j) {
+        pending.splice(pending.indexOf(item), 1);
         if (!j.ok) {
           if (j.error === 'wrong-passcode') { S.passcode = ''; store.del(LS.pass); throw new Error('The edit passcode has changed. Save again and enter the new one.'); }
-          throw new Error(j.error);
+          throw new Error(errText(j.error));
         }
-        fromServer(j.data); recompute(); refresh();
+        learnIds(mine, j.created);
+        fromServer(j.data); replayPending(); recompute(); refresh();
       }).catch(function (e) {
-        S.base = prev; recompute(); refresh();
+        if (pending.indexOf(item) >= 0) pending.splice(pending.indexOf(item), 1);
         toast('Not saved. ' + (e && e.message ? e.message : 'Check your connection and try again.'), { error: true });
-        return load().then(refresh, function () {});
+        return load().then(refresh, function () { S.base = prev; recompute(); refresh(); });
       }).then(function () { S.saving--; footer(); });
       return result;
     });
@@ -185,7 +220,7 @@ var store = (function () {
         if (!name) { out.innerHTML = '<div class="msg err">Add your name so the team knows who made each change.</div>'; return; }
         btn.disabled = true; btn.textContent = 'Checking…';
         post('checkPasscode', {}, pass).then(function (j) {
-          if (!j.ok) throw new Error(j.error === 'wrong-passcode' ? 'That passcode did not work. Check with the strategy team.' : j.error);
+          if (!j.ok) throw new Error(j.error === 'wrong-passcode' ? 'That passcode did not work. Check with the strategy team.' : errText(j.error));
           S.passcode = pass; S.who = name; store.set(LS.pass, pass); store.set(LS.who, name);
           done = true; d.close(); footer(); resolve();
           load().then(refresh, function () {}); // confidential goals come in now
@@ -228,10 +263,14 @@ var store = (function () {
     var anyConf = (S.base.goals || []).some(function (g) { return L.yes(g.confidential); });
     var nConf = (S.base.goals || []).filter(function (g) { return L.yes(g.confidential); }).length;
     var sw = nConf ? '<button type="button" class="switch' + (!S.presenting ? ' on' : '') + '" role="switch" aria-checked="' + !S.presenting + '" data-act="present" title="Confidential goals are hidden unless you turn this on. It turns off again when you close the tab."><span class="knob"></span>' + (S.presenting ? 'Show ' + plural(nConf, 'confidential goal') : 'Showing confidential goals') + '</button>' : '';
-    f.innerHTML = sw + state + '<span>FY 2027-28 · As of ' + esc(fmtS(S.today)) + '</span>' +
+    var ago = S.loadedAt ? Math.floor((new Date() - S.loadedAt) / 60000) : 0;
+    var upd = DEMO ? '' : ' · updated ' + (ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : 'over an hour ago');
+    f.innerHTML = sw + state + '<span>' + fyLabel(S.today) + ' · As of ' + esc(fmtS(S.today)) + upd + '</span>' +
       (DEMO ? '<button type="button" data-act="resetDemo">Reset the sample data</button>' : '<button type="button" data-act="reload">Refresh now</button>') +
       (!DEMO && S.passcode ? '<button type="button" data-act="lock">Lock editing on this device</button>' : '');
   }
+  // Financial year April to March, from today's date
+  function fyLabel(d) { var y = +String(d).slice(0, 4), m = +String(d).slice(5, 7), a = m >= 4 ? y : y - 1; return 'FY ' + a + '-' + String(a + 1).slice(2); }
   function banner() {
     $('#banner').innerHTML = DEMO ? '<div class="banner"><b>You are looking at sample data.</b> Try anything: changes stay in this tab and are not saved. Connect the Google Sheet to go live.</div>' : '';
   }
@@ -447,13 +486,14 @@ var store = (function () {
       '<button type="button" class="link" data-act="addChain" data-goal="' + esc(g.id) + '" data-ms="' + mid + '">' + icon('approve', 14) + 'Add approval chain</button></div></section>';
   }
   function taskSub(t) {
+    if (t.cancelled) return '<div class="sub">Cancelled' + (t.delayReason ? ': ' + esc(t.delayReason) : '') + '</div>';
     if (t.done) return t.doneOn ? '<div class="sub">Done ' + esc(fmtS(t.doneOn)) + (t.delayedBy ? ', ' + plural(t.delayedBy, 'day') + ' late' : '') + '</div>' : '';
     if (t.status === 'Blocked') return '<div class="sub bad">' + esc(t.delayReason || t.status) + (t.escalatedTo ? ' · escalated to ' + esc(t.escalatedTo) : '') + '</div>';
     if (t.status === 'Sent back') return '<div class="sub bad">' + esc(t.delayReason || t.status) + '</div>';
     if (t.delayReason && /^Sent back by /.test(t.delayReason)) return '<div class="sub bad">' + esc(t.delayReason) + '</div>';
     if (t.overdueBy > 0) return '<div class="sub bad">' + esc(t.lateText) + (t.type === 'Approval' && t.status === 'Waiting' ? ' · waiting ' + plural(t.statusDays || 0, 'day') : '') + '</div>';
     if (t.status === 'Delayed') return '<div class="sub warn">' + esc(t.lateText) + (t.delayReason ? ': ' + esc(t.delayReason) : '') + '</div>';
-    if (t.waitingOn.length) return '<div class="sub">Can\'t start until ' + esc(t.waitingOn.map(function (id) { return M.t[id].title; }).join(', ')) + (t.waitingOn.length === 1 ? ' is done' : ' are done') + '</div>';
+    if (t.waitingOn.length) return '<div class="sub">Can\'t start until ' + esc(t.waitingOn.map(function (id) { return M.t[id] ? M.t[id].title : 'a confidential task'; }).join(', ')) + (t.waitingOn.length === 1 ? ' is done' : ' are done') + '</div>';
     if (t.type === 'Approval' && t.status === 'Waiting') return '<div class="sub">Waiting on ' + esc(t.owner) + ' for ' + plural(t.statusDays || 0, 'day') + '</div>';
     if (t.supportingTeams.length) return '<div class="sub">With ' + esc(t.supportingTeams.join(', ')) + '</div>';
     return '';
@@ -607,6 +647,7 @@ var store = (function () {
       (sel === HEADS ? '' : '<div class="actions"><button class="btn primary" type="button" data-act="addPerson" data-team="' + esc(sel) + '">' + icon('plus', 16) + 'Add to ' + esc(sel) + '</button></div>') + '</div>' + teamTabs('people') + tabs + body;
   }
   function personForm(p, team) {
+    delete form.dataset.ok3;
     openDialog({ title: p ? 'Edit ' + p.person : 'Add a person', intro: p ? '' : 'They will show up in every owner and approver list.',
       body: '<div class="row2">' + F('Name', inText('pname', p ? p.person : '', 'e.g. Manoj Tiwari')) + F('Team', inSelect('pteam', teamOrder(), p ? p.team : team, 'Pick a team')) + '</div>' +
         F('Role', inText('prole', p ? p.role : '', 'e.g. Maintenance Engineer'), 'optional') +
@@ -617,6 +658,10 @@ var store = (function () {
       onSubmit: function () {
         var d = { original: p ? p.person : '', person: v('pname'), team: v('pteam'), role: v('prole'), states: checked('pstates'), headOf: v('phead') };
         if (p) d.active = !!v('pactive');
+        if (p && p.active !== false && !d.active && !form.dataset.ok3) {
+          var owns = S.data.tasks.filter(function (t) { return t.owner === p.person && !t.done; }).length, goals = S.data.goals.filter(function (g) { return g.owner === p.person && g.state === 'Active'; }).length;
+          if (owns || goals) { form.dataset.ok3 = '1'; throw new Error(p.person + ' still owns ' + [owns ? plural(owns, 'open task') : '', goals ? plural(goals, 'active goal') : ''].filter(Boolean).join(' and ') + '. Give them to someone else first, or save again to mark ' + p.person + ' inactive anyway.'); }
+        }
         return save('savePerson', d).then(function (n) { if (!p && d.team !== team) location.hash = '#/people/' + encodeURIComponent(d.team); return p ? 'Saved' : n + ' added to ' + d.team; });
       } });
   }
@@ -646,6 +691,7 @@ var store = (function () {
       return '<button type="button" class="' + (on ? 'on t-' + tone : '') + '" data-act="setStatus" data-id="' + esc(t.id) + '" data-status="' + esc(s) + '" aria-pressed="' + on + '"><span class="d" style="background:' + DOT[tone] + '"></span>' + esc(s) + '</button>';
     }).join('');
     var copies = t.group ? S.data.tasks.filter(function (x) { return x.group === t.group && x.id !== t.id; }) : [];
+    var hiddenDeps = t.dependsOn.filter(function (id) { return !M.t[id]; }).length;
     var deps = t.dependsOn.map(function (id) { return M.t[id]; }).filter(Boolean), nexts = t.dependents.map(function (id) { return M.t[id]; }).filter(Boolean);
     function linkList(list) { return '<div class="links">' + list.map(function (x) { return '<button type="button" data-panel="' + esc(x.id) + '"><span>' + esc(x.title) + '</span>' + statusPill(x) + '</button>'; }).join('') + '</div>'; }
     var reason = '';
@@ -670,7 +716,7 @@ var store = (function () {
       '<div><div class="k">Supporting teams</div><div class="v">' + esc(t.supportingTeams.join(', ') || '—') + '</div></div><div><div class="k">In status since</div><div class="v">' + (t.statusSince ? esc(fmtS(t.statusSince)) + (t.statusDays ? ' · ' + plural(t.statusDays, 'day') : '') : '—') + '</div></div></div>' +
       (t.remarks ? '<div><div class="lbl">Notes</div><div style="font-size:14px;white-space:pre-line">' + esc(t.remarks) + '</div></div>' : '') +
       (copies.length ? '<div><div class="lbl">Same task in other states</div><div class="links">' + copies.map(function (x) { return '<button type="button" data-panel="' + esc(x.id) + '"><span>' + esc(x.states.join(', ')) + ' · ' + esc(x.owner) + '</span>' + statusPill(x) + '</button>'; }).join('') + '</div></div>' : '') +
-      (deps.length ? '<div><div class="lbl">Can\'t start until these are done</div>' + linkList(deps) + '</div>' : '') +
+      (deps.length || hiddenDeps ? '<div><div class="lbl">Can\'t start until these are done</div>' + linkList(deps) + (hiddenDeps ? '<div class="muted" style="font-size:13px;margin-top:6px">' + icon('lock', 13) + ' ' + (hiddenDeps === 1 ? 'A confidential task' : hiddenDeps + ' confidential tasks') + (t.waitingOn.some(function (id) { return !M.t[id]; }) ? ', not done yet' : '') + '</div>' : '') + '</div>' : '') +
       (nexts.length ? '<div><div class="lbl">Unblocks ' + plural(t.unblocks, 'task') + '</div>' + linkList(nexts) + '</div>' : '') +
       '<div><div class="lbl">Updates</div><textarea id="panelNote" class="search" style="width:100%;min-height:64px;padding:9px 11px;background:var(--surface);border-radius:10px" placeholder="Add an update for the team">' + esc(keepNote) + '</textarea>' +
       '<div style="display:flex;justify-content:flex-end;margin:8px 0 6px"><button type="button" class="btn sm" data-act="panelNote" data-id="' + esc(t.id) + '">Post update</button></div>' + latest(t.goal, 30, t.id) + '</div></div>' +
@@ -709,7 +755,7 @@ var store = (function () {
   function inText(name, value, ph, extra) { return '<input type="text" name="' + name + '" value="' + esc(value || '') + '" placeholder="' + esc(ph || '') + '"' + (extra || '') + '>'; }
   function inDate(name, value) { return '<input type="date" name="' + name + '" value="' + esc(value || '') + '">'; }
   function inSelect(name, opts, value, blank) { return '<select name="' + name + '">' + (blank !== undefined ? '<option value="">' + esc(blank) + '</option>' : '') + opts.map(function (o) { var val = Array.isArray(o) ? o[0] : o, lab = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (val === value ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join('') + '</select>'; }
-  function knownPerson(n) { return !n || S.data.people.some(function (p) { return p.person === n; }); }
+  function knownPerson(n) { var k = String(n || '').trim().toLowerCase(); return !k || S.data.people.some(function (p) { return p.person.toLowerCase() === k; }); }
   function ownerBlock(label, value, ph, nameAttr, teamAttr) {
     nameAttr = nameAttr || 'owner'; teamAttr = teamAttr || 'ownerTeam';
     return '<div class="owner-block" style="display:flex;flex-direction:column;gap:8px">' + F(label, pick(nameAttr, value, { label: label })) +
@@ -859,9 +905,14 @@ var store = (function () {
       onInput: function () { watchOwners(); syncStateTargets(g); },
       onSubmit: function () {
         var gone = g.states.filter(function (x) { return checked('states').indexOf(x) < 0; });
-        if (gone.length && !form.dataset.ok2) { form.dataset.ok2 = '1'; throw new Error('Taking ' + gone.join(', ') + ' off this goal also takes it off the goal\'s milestones and tasks. Save again to confirm.'); }
-        return save('updateGoal', { id: g.id, title: v('title'), doneMeans: v('doneMeans'), target: v('target'), priority: v('priority'), owner: v('owner'), ownerTeam: v('ownerTeam'), area: v('area'), state: v('state'),
-          states: checked('states'), stateTargets: readStateTargets(), confidential: !!v('confidential') })
+        if (gone.length && !form.dataset.ok2) { form.dataset.ok2 = '1'; throw new Error('Taking ' + gone.join(', ') + ' off this goal also takes it off the goal\'s milestones and tasks. Tasks only for ' + gone.join(', ') + ' that have not started are deleted, and started ones are marked Cancelled. Save again to confirm.'); }
+        var ch = changes(g, { title: v('title'), doneMeans: v('doneMeans'), target: v('target'), priority: v('priority'), owner: v('owner'), area: v('area'), state: v('state'),
+          states: checked('states'), confidential: !!v('confidential') }, { 'owner>ownerTeam': v('ownerTeam') });
+        var tg = readStateTargets(), was = {}; (g.states || []).forEach(function (x) { was[x] = (S.base.goalStates || []).filter(function (r) { return r.goal === g.id && r.state === x; }).map(function (r) { return r.target; })[0] || ''; });
+        if (Object.keys(tg).some(function (x) { return tg[x] !== was[x]; })) ch.stateTargets = tg;
+        if (ch.stateTargets && ch.states === undefined) ch.states = checked('states');
+        if (ch.stateTargets && ch.target !== undefined && g.states.length) delete ch.target;
+        return save('updateGoal', ch)
           .then(function () { if (v('state') !== 'Active' && g.state === 'Active') { location.hash = '#/goals'; return 'Goal marked ' + v('state').toLowerCase() + '.'; } return 'Goal saved'; });
       } });
   }
@@ -882,7 +933,10 @@ var store = (function () {
       onSubmit: function () {
         var sts = $('[data-picker=states]', form) ? checked('states') : undefined;
         if (sts && !sts.length) throw new Error('Pick at least one state.');
-        if (m) return save('updateMilestone', { id: m.id, title: v('title'), due: v('due'), states: sts }).then(function () { return 'Milestone saved'; });
+        if (m) {
+          if (sts && m.states.length === 0 && sts.length === (g.states || []).length) sts = [];
+          return save('updateMilestone', changes(m, { title: v('title'), due: v('due'), states: sts })).then(function () { return 'Milestone saved'; });
+        }
         var gid = o.goal || v('goal'); if (!gid) throw new Error('Pick the goal this milestone belongs to.');
         return save('addMilestone', { goal: gid, title: v('title'), due: v('due'), states: sts || [] }).then(function () { if (!o.goal) location.hash = '#/goal/' + gid; return 'Milestone added'; });
       } });
@@ -971,12 +1025,31 @@ var store = (function () {
           });
         }
         if (t && t.group) d.renameGroup = !!v('renameGroup');
-        if (t) { d.id = t.id; return save('updateTask', d).then(function () { return 'Changes saved'; }); }
+        if (t) {
+          d.dependsOn = d.dependsOn.concat(t.dependsOn.filter(function (id) { return !M.t[id]; })); // keep links to tasks this person can't see
+          if (d.states && t.states.length === 0 && d.states.length === (M.g[t.goal].states || []).length) d.states = [];
+          var ch = changes(t, { title: d.title, owner: d.owner, milestone: d.milestone, start: d.start, due: d.due, dependsOn: d.dependsOn, supportingTeams: d.supportingTeams, remarks: d.remarks, states: d.states }, { 'owner>ownerTeam': d.ownerTeam });
+          if (t.group) ch.renameGroup = d.renameGroup;
+          if (!Object.keys(ch).some(function (k) { return ['id', '_was', 'renameGroup'].indexOf(k) < 0; })) return 'Nothing changed';
+          return save('updateTask', ch).then(function () { return 'Changes saved'; });
+        }
         d.goal = o.goal || v('goal'); d.type = v('type') || type;
         if (!d.goal) throw new Error('Pick the goal this belongs to.');
         if (o.before) d.beforeTaskId = o.before.id;
         return save('addTask', d).then(function (id) { if (!o.goal) location.hash = '#/goal/' + d.goal; setTimeout(function () { flash(id); }, 80); return d.repeat ? 'Added for ' + plural(d.perState.length, 'state') : (d.type === 'Approval' ? 'Approval' : 'Task') + ' added'; });
       } });
+  }
+  // Send only what this person changed, with what they saw before, so two people editing at once don't undo each other
+  function changes(rec, d, extra) {
+    var out = { id: rec.id }, was = {}, txt = function (x) { return Array.isArray(x) ? x.join(', ') : x === undefined || x === null ? '' : String(x); };
+    for (var k in d) {
+      if (d[k] === undefined) continue;
+      if (rec[k] !== undefined && txt(rec[k]) === txt(d[k])) continue;
+      out[k] = d[k]; if (rec[k] !== undefined) was[k] = rec[k];
+    }
+    for (var e in (extra || {})) if (out[e.split('>')[0]] !== undefined) out[e.split('>')[1]] = extra[e];
+    out._was = was;
+    return out;
   }
   function flash(id) { var el = $('.trow[data-panel="' + id + '"]'); if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
 
@@ -985,9 +1058,12 @@ var store = (function () {
   function setStatus(id, status) {
     var t = M.t[id]; if (!t || t.status === status) return;
     if (NEEDS_DETAIL[status]) return statusForm(t, status);
-    var before = { id: t.id, status: t.status, revisedDue: t.revisedDue, delayReason: t.delayReason, doneOn: t.doneOn };
+    var raw = S.base.tasks.filter(function (x) { return x.id === t.id; })[0] || t;
+    var before = { id: t.id, status: t.status, _undo: true };
+    ['revisedDue', 'delayReason', 'doneOn', 'blockerType', 'clearBy', 'clearDate', 'statusSince'].forEach(function (k) { before[k] = raw[k] || ''; });
+    var waits = (status === 'Done' || status === 'Approved') ? t.waitingOn.map(function (id) { return M.t[id] ? '"' + M.t[id].title + '"' : 'a confidential task'; }) : [];
     save('updateStatus', { id: t.id, status: status }).then(function () {
-      toast('"' + t.title + '" is now ' + status.toLowerCase() + '.', { undo: function () { save('updateStatus', before).then(function () { toast('Undone'); }, fail); } });
+      toast('"' + t.title + '" is now ' + status.toLowerCase() + '.' + (waits.length ? ' Note: it was still waiting on ' + waits.join(', ') + '.' : ''), { undo: function () { save('updateStatus', before).then(function () { toast('Undone'); }, fail); } });
     }, fail);
   }
   function esc2(n) { return Number(n) || 0; }
@@ -1203,10 +1279,13 @@ var store = (function () {
       app.innerHTML = '<div class="card empty"><h3>We could not load the tracker</h3><p>' + esc(e && e.message || 'Check your internet connection, then try again.') + '</p><div class="actions"><button class="btn primary" type="button" onclick="location.reload()">Try again</button></div></div>';
     });
   }
-  // refresh quietly when someone comes back to the tab after a while
-  document.addEventListener('visibilitychange', function () {
-    if (DEMO || document.hidden || !S.loadedAt || S.saving || dlg.open) return;
-    if (new Date() - S.loadedAt > 5 * 60 * 1000) load().then(refresh, function () {});
-  });
+  // refresh quietly when someone comes back to the tab after a while, and every 15 minutes while it is open,
+  // so a page left open overnight never shows yesterday's picture
+  function quietReload(maxAge) {
+    if (DEMO || document.hidden || !S.loadedAt || S.saving || pending.length || dlg.open || $('#unlock').open) return;
+    if (new Date() - S.loadedAt > maxAge) load().then(refresh, function () {});
+  }
+  document.addEventListener('visibilitychange', function () { quietReload(5 * 60 * 1000); });
+  setInterval(function () { if (!DEMO && S.data) footer(); quietReload(15 * 60 * 1000); }, 60 * 1000);
   start();
 })();

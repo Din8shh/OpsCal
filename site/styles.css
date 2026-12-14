@@ -453,3 +453,11 @@ dialog form{display:flex;flex-direction:column;max-height:90vh}
 .prow .pn .muted{font-size:12.5px}
 .prow .ps{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 .prow .ps .stag{margin-left:0}
+/* small phones: the five sections must fit without scrolling sideways */
+@media (max-width:480px){
+  .side{padding:8px 10px;gap:6px}
+  .brand{display:none}
+  .nav{flex:1;justify-content:space-between;gap:0}
+  .nav a{padding:7px 6px;font-size:12.5px;gap:4px}
+  .nav .count{min-width:16px;height:16px;font-size:10.5px;padding:0 4px}
+}

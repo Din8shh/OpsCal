@@ -35,19 +35,25 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 
 - **Goal health**
   - *Off track*: the forecast finish (the latest open task or milestone date) is after the target date, or the target date has passed with work still open.
-  - *At risk*: any open task is overdue, delayed, blocked or sent back.
+  - *At risk*: any open task is overdue, blocked or sent back, or a milestone is late. A task moved to a new date (*Delayed*) is not at risk while it is within that new date; it shows "Re-planned +N days".
   - *On track*: otherwise. Achieved, On hold and Dropped goals show their state instead.
 - **Holding things up**: the open task in the worst trouble. Blocked and sent-back work first, then the most days late. It shows how many tasks wait on it.
 - **Days to spare** = target date minus forecast finish. Negative means late.
 - **Needs attention**: blocked or sent back, overdue, delayed, an approval waiting longer than 3 days, or due within 7 days. Both windows are on the Settings tab.
 - The original **due date is never overwritten**. A move goes into *Revised due date*, and *Delayed by* counts from the original date.
-- *Delayed* needs a new date and a reason. *Blocked* and *Sent back* need a reason. *Done* and *Approved* record the date.
-- Only *Not started* tasks can be deleted. A goal with started work cannot be deleted: mark it Dropped instead.
+- *Delayed* needs a reason and a new date that is after the planned date and not in the past. *Blocked* and *Sent back* need a reason. *Done* and *Approved* record the date, which can't be in the future. Marking something done while it still waits on another task is allowed, with a note.
+- *Cancelled* closes a task or approval without doing it; it stays on record but no longer counts towards progress or health.
+- Only *Not started* tasks (and approvals still waiting) can be deleted; anything else can be set to Cancelled. A goal with started work cannot be deleted: mark it Dropped instead. Deleting a goal removes its updates and any links from other goals' tasks, and the deletion is logged.
+- IDs are never reused. The highest number given out is kept on the Settings tab (*Last IDs*); don't edit it.
+- If two people edit the same task, goal or milestone at once, only the fields each person changed are saved. If both changed the same field, the second person is told who changed it and asked to refresh.
+- Text is stored as plain text in the Sheet, so a title starting with "=" is never run as a formula and "1/4" never turns into a date.
+- *Your name* (asked when editing is unlocked) is typed by each person and not checked: the edit passcode is shared, so the name is only as reliable as the team.
+- The open website refreshes itself every 15 minutes and shows when it last did.
 - Every change is written to the **Updates** tab with who made it and when. People can also post notes.
 - A new person typed as an owner is added to Teams & People with their team.
-- **States**: a goal covers one or more states (list on the Settings tab), each with its own target date on the *Goal states* tab. The goal's target is the latest of them, and the goal is only as healthy as its worst state. A milestone or task with no states listed applies to all of the goal's states. A task "repeated in each state" becomes linked copies (same *Repeat group*), one per state, each with its own owner, date and status. Each state's head is suggested as that copy's owner, and anyone from the team directory can be picked instead. The team directory (Teams > People, saved on the Teams & People tab with Role, Works in states and State head of) feeds every owner and approver dropdown.
-- **Confidential goals**: people who open the site with the view code never receive them, or their milestones, tasks and updates. Even with the edit passcode they stay hidden until someone turns on *Show confidential goals*, which lasts until the tab closes.
-- **Approval chains**: Head office, then Business Head, then Finance by default (Settings: *Approval chain*); any step can be left out. Each step waits for the one before it, and the first can wait for a request task. When a step is *Sent back*, the request reopens with the reason; when the request is marked done again, the same approver is waiting again.
+- **States**: a goal covers one or more states (list on the Settings tab), each with its own target date on the *Goal states* tab. The goal's target is the latest of them, and the goal is only as healthy as its worst state. A milestone or task with no states listed applies to all of the goal's states. Adding a state to a goal does not spread existing work to it. Removing a state deletes tasks only for that state that have not started and marks started ones Cancelled. A task "repeated in each state" becomes linked copies (same *Repeat group*), one per state, each with its own owner, date and status. Each state's head is suggested as that copy's owner, and anyone from the team directory can be picked instead. The team directory (Teams > People, saved on the Teams & People tab with Role, Works in states and State head of) feeds every owner and approver dropdown.
+- **Confidential goals**: people who open the site with the view code never receive them, or their milestones, tasks and updates. A task they can see that waits on a confidential task shows "a confidential task" instead of its name. The edit passcode is never put in a web address. After 10 wrong view codes or passcodes within an hour, that code is refused for the rest of the hour. Even with the edit passcode they stay hidden until someone turns on *Show confidential goals*, which lasts until the tab closes.
+- **Approval chains**: Head office, then Business Head, then Finance by default (Settings: *Approval chain*); any step can be left out. Each step waits for the one before it, and the first can wait for a request task. When a step is *Sent back*, the request reopens with the reason; when the request is marked done again, the chain starts over from the first step, so everyone checks the changed request. Steps can only be approved in order.
 - **Blockers** record the kind (internal team, external party, decision needed, money or budget), who has to clear it and when. A blocker is escalated to the goal owner after 1 day and to the Business Head after 3 days (Settings: *Escalate blockers after (days)*), and flagged once it is past its expected clear date.
 
 ## Repository
@@ -58,6 +64,10 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 | `apps-script/server.js` | The service source. |
 | `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
-| `test/` | `node test/logic.test.js` and `node test/server.test.js` |
+| `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js` |
 
 Run the site locally with `cd site && python3 -m http.server 8000`.
+
+## Housekeeping
+
+- **Each April**, copy the Updates tab to a new spreadsheet named for the year just ended, then delete its rows (keep the header). The website only loads the latest 1,500 updates, and a smaller tab keeps saving fast.

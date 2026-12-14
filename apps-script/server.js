@@ -36,6 +36,7 @@ var TABLES = {
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
   'Teams & People': { cols: ['Team', 'Person', 'Role', 'Works in states', 'State head of', 'Active'], keys: ['team', 'person', 'role', 'states', 'state', 'active'], dates: [], lists: ['states'] }
 };
+var NUMBERS = ['daysToSpare', 'delayedBy'];
 var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
 var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];
 
@@ -84,32 +85,40 @@ function setup() {
 function dailyRecalc() { recalc_(); }
 
 // ---------------------------------------------------------------- web API
+// The view code opens the website without confidential goals. The edit passcode never goes in a web address:
+// it is sent in the body of a POST ("load" gets everything, including confidential goals).
 function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
-    var props = PropertiesService.getScriptProperties();
-    var edit = props.getProperty('EDIT_PASSCODE');
-    if (p.code !== props.getProperty('VIEW_CODE') && p.code !== edit) return json_({ ok: false, error: 'wrong-view-code' });
-    // Confidential goals only go to people who have the edit passcode
-    return json_({ ok: true, data: visible_(stored_(), p.pass === edit || p.code === edit) });
+    if (locked_('view')) return json_({ ok: false, error: 'locked' });
+    if (p.code !== PropertiesService.getScriptProperties().getProperty('VIEW_CODE')) { badTry_('view'); return json_({ ok: false, error: 'wrong-view-code' }); }
+    return json_({ ok: true, data: visible_(stored_(), false) });
   } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); }
 }
 
 function doPost(e) {
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request' }); }
-  if (body.passcode !== PropertiesService.getScriptProperties().getProperty('EDIT_PASSCODE')) return json_({ ok: false, error: 'wrong-passcode' });
+  if (locked_('edit')) return json_({ ok: false, error: 'locked' });
+  if (body.passcode !== PropertiesService.getScriptProperties().getProperty('EDIT_PASSCODE')) { badTry_('edit'); return json_({ ok: false, error: 'wrong-passcode' }); }
+  if (body.action === 'load') { try { return json_({ ok: true, data: stored_() }); } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); } }
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
-    var db = load_();
+    var db = load_(), snap = GoalActions.snapshot(db);
     var result = GoalActions.run(db, body.action, body.data || {}, { today: today_(), now: now_(), who: String(body.who || '').slice(0, 60) });
-    if (body.action !== 'checkPasscode') { fillAuto_(db); save_(db); }
-    return json_({ ok: true, result: result || null, data: stored_(db) });
+    if (body.action !== 'checkPasscode') { fillAuto_(db); save_(db); saveLastIds_(db.settings.lastIds); }
+    return json_({ ok: true, result: result || null, created: GoalActions.created(snap, db), data: stored_(db) });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   } finally { try { lock.releaseLock(); } catch (x) {} }
 }
+
+// Wrong codes: after 10 wrong tries in an hour, that code is refused (even the right one) until the hour is over.
+var MAX_TRIES = 10;
+function tryKey_(kind) { return 'bad-' + kind + '-' + Utilities.formatDate(new Date(), 'UTC', 'yyyyMMddHH'); }
+function locked_(kind) { return Number(CacheService.getScriptCache().get(tryKey_(kind)) || 0) >= MAX_TRIES; }
+function badTry_(kind) { var c = CacheService.getScriptCache(), k = tryKey_(kind); c.put(k, String(Number(c.get(k) || 0) + 1), 3700); }
 
 // ---------------------------------------------------------------- data access
 // The website gets the stored records and works everything else out itself, with the same rules.
@@ -126,7 +135,20 @@ function visible_(data, full) {
   out.goals = data.goals.filter(function (g) { return !hide[g.id]; });
   out.goalStates = (data.goalStates || []).filter(keep);
   out.milestones = data.milestones.filter(keep);
-  out.tasks = data.tasks.filter(keep);
+  // A visible task that waits on a hidden one shows "a confidential task" (no ID or title) until it is done
+  var hiddenOpen = {}; data.tasks.forEach(function (t) { if (hide[t.goal] && !GoalLogic.isClosed(t)) hiddenOpen[t.id] = 1; });
+  out.tasks = data.tasks.filter(keep).map(function (t) {
+    var deps = GoalLogic.list(t.dependsOn);
+    if (!deps.some(function (id) { return /^T-/.test(id) && !data.tasks.some(function (x) { return x.id === id && !hide[x.goal]; }); })) return t;
+    var c = {}; for (var k in t) c[k] = t[k];
+    var seen = false;
+    c.dependsOn = deps.filter(function (id) {
+      if (data.tasks.some(function (x) { return x.id === id && !hide[x.goal]; })) return true;
+      if (hiddenOpen[id] && !seen) { seen = true; return true; }
+      return false;
+    }).map(function (id) { return hiddenOpen[id] ? 'hidden' : id; });
+    return c;
+  });
   out.updates = data.updates.filter(keep);
   return out;
 }
@@ -167,7 +189,7 @@ function readTable_(ss, name) {
       else if ((def.lists || []).indexOf(k) >= 0) v = String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
       else if (k === 'active') v = !(v === false || String(v).toLowerCase() === 'no');
       else if ((def.bools || []).indexOf(k) >= 0) v = GoalLogic.yes(v);
-      else v = (v === null || v === undefined) ? '' : String(v).trim();
+      else v = (v === null || v === undefined) ? '' : String(v).trim().replace(/^'(?=[=+\-@])/, '');
       o[k] = v;
     });
     return o;
@@ -182,19 +204,25 @@ function writeTable_(ss, name, rows) {
       if ((def.lists || []).indexOf(k) >= 0) return Array.isArray(v) ? v.join(', ') : (v || '');
       if (k === 'active') return v === false ? 'No' : 'Yes';
       if ((def.bools || []).indexOf(k) >= 0) return GoalLogic.yes(v) ? 'Yes' : '';
-      return v === undefined || v === null ? '' : v;
+      if (v === undefined || v === null) return '';
+      // Text people typed stays text: "=..." or "+91..." is not run as a formula
+      if (typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
+      return v;
     });
   });
   var last = sh.getLastRow();
   if (last > 1) sh.getRange(2, 1, last - 1, def.cols.length).clearContent();
   if (out.length) {
-    sh.getRange(2, 1, out.length, def.cols.length).setValues(out);
+    // Typed text such as "1/4" or "007" must not turn into a date or a number
+    sh.getRange(2, 1, out.length, def.cols.length).setNumberFormat('@');
     def.dates.forEach(function (k) { sh.getRange(2, def.keys.indexOf(k) + 1, out.length, 1).setNumberFormat('dd-mmm-yyyy'); });
+    def.keys.forEach(function (k, i) { if (NUMBERS.indexOf(k) >= 0) sh.getRange(2, i + 1, out.length, 1).setNumberFormat('0'); });
+    sh.getRange(2, 1, out.length, def.cols.length).setValues(out);
   }
 }
 function settings_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings');
-  var s = { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3], areas: DEFAULT_AREAS.slice(), teams: DEFAULT_TEAMS.slice(), states: DEFAULT_STATES.slice(), approvalChain: DEFAULT_CHAIN.slice() };
+  var s = { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3], areas: DEFAULT_AREAS.slice(), teams: DEFAULT_TEAMS.slice(), states: DEFAULT_STATES.slice(), approvalChain: DEFAULT_CHAIN.slice(), lastIds: {} };
   if (!sh) return s;
   var split = function (v) { return String(v).split(',').map(function (x) { return x.trim(); }).filter(Boolean); };
   sh.getDataRange().getValues().slice(1).forEach(function (r) {
@@ -205,9 +233,19 @@ function settings_() {
     if (k === 'Teams' && r[1]) s.teams = split(r[1]);
     if (k === 'States' && r[1]) s.states = split(r[1]);
     if (k === 'Approval chain' && r[1]) s.approvalChain = split(r[1]);
+    if (k.indexOf('Last IDs') === 0 && r[1]) split(String(r[1])).forEach(function (x) { var m = x.match(/^([A-Z]-)\s*(\d+)$/); if (m) s.lastIds[m[1]] = Number(m[2]); });
     if (k.indexOf('Escalate blockers') === 0 && r[1]) { var e = split(r[1]).map(Number).filter(function (n) { return n > 0; }); if (e.length) s.escalateDays = e; }
   });
   return s;
+}
+
+// The highest ID number ever given out, so a deleted record's ID is never given to a new one
+function saveLastIds_(ids) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings'); if (!sh || !ids) return;
+  var text = Object.keys(ids).sort().map(function (k) { return k + ids[k]; }).join(', ');
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) if (String(rows[i][0]).indexOf('Last IDs') === 0) { if (String(rows[i][1]) !== text) sh.getRange(i + 1, 2).setValue(text); return; }
+  sh.appendRow(['Last IDs (do not edit)', text]);
 }
 
 // ---------------------------------------------------------------- helpers

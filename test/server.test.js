@@ -27,6 +27,7 @@ function makeEnv() {
   const sheets = { Sheet1: fakeSheet('Sheet1') };
   const props = {};
   const triggers = [];
+  const cache = {};
   const ss = {
     getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = fakeSheet(n)),
     getSheets: () => Object.values(sheets), deleteSheet: s => { delete sheets[s.name]; },
@@ -36,6 +37,7 @@ function makeEnv() {
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, getActive: () => ss },
     PropertiesService: { getScriptProperties: () => ({ setProperty: (k, v) => { props[k] = v; }, getProperty: k => props[k] ?? null }) },
+    CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger() {}, newTrigger: h => ({ timeBased: () => ({ everyDays: () => ({ atHour: () => ({ create: () => triggers.push({ getHandlerFunction: () => h }) }) }) }) }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
@@ -120,7 +122,7 @@ assert.match(r.data.updates[r.data.updates.length - 1].text, /Delayed, new date 
 r = post('addNote', { item: order, text: 'Chasing the vendor daily' }); assert.ok(r.ok, r.error);
 assert.strictEqual(r.data.updates[r.data.updates.length - 1].goal, 'G-01');
 // deletes
-assert.match(post('removeTask', { id: order }).error, /Only tasks that have not started/);
+assert.match(post('removeTask', { id: order }).error, /Only work that has not started/);
 r = post('removeTask', { id: quotes }); assert.ok(r.ok, r.error);
 r = post('removeMilestone', { id: 'M-001' }); assert.ok(r.ok, r.error);
 assert.ok(r.data.tasks.every(t => t.milestone !== 'M-001'), 'tasks kept, moved out of the milestone');
@@ -157,8 +159,8 @@ assert.strictEqual(wg.byState.Haryana.target, '2027-05-31'); assert.strictEqual(
 // Goal states auto columns
 const gsH = sheets['Goal states'].data[0]; assert.ok(sheets['Goal states'].data.slice(1).every(x => x[gsH.indexOf('Health')]));
 
-// the owner typed for a state with no head is remembered as its head
-assert.strictEqual(r.data.people.find(x => x.person === 'Ravi K.').state, 'Punjab');
+// owners of repeated copies are not made state heads behind anyone's back
+assert.strictEqual(r.data.people.find(x => x.person === 'Ravi K.').state || '', '');
 r = post('setStateHead', { state: 'Haryana', person: 'Manoj T.', team: 'Operations' }); assert.ok(r.ok, r.error);
 assert.strictEqual(r.data.people.find(x => x.person === 'Manoj T.').state, 'Haryana');
 assert.strictEqual(sheets['Teams & People'].data.find(x => x[1] === 'Manoj T.')[sheets['Teams & People'].data[0].indexOf('State head of')], 'Haryana');
@@ -200,10 +202,12 @@ r = post('updateStatus', { id: chain[0].id, status: 'Approved' }); assert.strict
 r = post('updateStatus', { id: chain[1].id, status: 'Sent back', delayReason: 'Rent is above budget' }); assert.ok(r.ok, r.error);
 let req = r.data.tasks.find(t => t.id === reqId);
 assert.strictEqual(req.status, 'In progress'); assert.strictEqual(req.doneOn, ''); assert.match(req.delayReason, /Sent back by Priya N\.: Rent is above budget/);
-// resubmit -> Finance waiting again, HO stays approved
+// resubmit -> the whole chain again: HO checks the changed request first, Finance waits its turn
 r = post('updateStatus', { id: reqId, status: 'Done' });
-assert.strictEqual(r.data.tasks.find(t => t.id === chain[1].id).status, 'Waiting');
-assert.strictEqual(r.data.tasks.find(t => t.id === chain[0].id).status, 'Approved');
+assert.strictEqual(r.data.tasks.find(t => t.id === chain[0].id).status, 'Waiting');
+assert.strictEqual(r.data.tasks.find(t => t.id === chain[1].id).status, 'Not started');
+assert.match(post('updateStatus', { id: chain[1].id, status: 'Approved' }).error, /comes first in this approval chain/);
+r = post('updateStatus', { id: chain[0].id, status: 'Approved' }); assert.strictEqual(r.data.tasks.find(t => t.id === chain[1].id).status, 'Waiting');
 assert.strictEqual(r.data.tasks.find(t => t.id === reqId).delayReason, '');
 
 // ---- Blockers with escalation
@@ -213,7 +217,7 @@ r = post('updateStatus', { id: lease[1].id, status: 'Blocked', delayReason: 'Lan
 let bt = r.data.tasks.find(t => t.id === lease[1].id); assert.strictEqual(bt.blockerType, 'External party'); assert.strictEqual(bt.clearDate, '2027-03-21');
 const esc = (since, today) => L.compute({ ...r.data, tasks: r.data.tasks.map(t => t.id === bt.id ? { ...t, statusSince: since } : t) }, today).tasks.find(t => t.id === bt.id);
 assert.strictEqual(esc('2027-03-19', '2027-03-19').escalationLevel, 0);
-assert.strictEqual(esc('2027-03-19', '2027-03-20').escalatedTo, 'Sunil P.', 'goal owner after 1 day');
+assert.strictEqual(esc('2027-03-19', '2027-03-20').escalatedTo, 'Arjun M.', 'Sunil P. owns both the task and the goal, so it goes to the Business Head, never to the same person');
 assert.strictEqual(esc('2027-03-19', '2027-03-22').escalatedTo, 'Arjun M.', 'Business Head after 3 days');
 assert.strictEqual(esc('2027-03-19', '2027-03-23').clearOverdueBy, 2);
 r = post('updateStatus', { id: bt.id, status: 'In progress', note: 'Landlord signed' }); bt = r.data.tasks.find(t => t.id === bt.id);
@@ -225,9 +229,34 @@ assert.strictEqual(sheets.Goals.data.find(x => x[0] === W)[sheets.Goals.data[0].
 let seen = get('see-goals').data;
 assert.ok(!seen.goals.some(g => g.id === W)); assert.ok(!seen.tasks.some(t => t.goal === W)); assert.ok(!seen.goalStates.some(x => x.goal === W));
 assert.ok(!seen.milestones.some(x => x.goal === W)); assert.ok(!seen.updates.some(x => x.goal === W));
-const full = JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', pass: 'edit-goals' } }).text).data;
+// the passcode never goes in the web address: a GET with it still hides confidential goals
+assert.ok(!JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', pass: 'edit-goals' } }).text).data.goals.some(g => g.id === W));
+assert.strictEqual(get('edit-goals').error, 'wrong-view-code');
+const full = post('load', {}).data;
 assert.ok(full.goals.some(g => g.id === W && g.confidential === true));
-assert.ok(!JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', pass: 'wrong' } }).text).data.goals.some(g => g.id === W));
+assert.strictEqual(post('load', {}, 'wrong').error, 'wrong-passcode');
+// a public task waiting on a confidential one sees "hidden", never its ID
+const pubDep = post('addTask', { goal: 'G-01', title: 'Public step after secret', owner: 'Ravi K.', due: '2027-04-20', dependsOn: [lease[0].id] });
+assert.ok(pubDep.ok, pubDep.error);
+seen = get('see-goals').data;
+assert.deepStrictEqual(seen.tasks.find(t => t.id === pubDep.result).dependsOn, ['hidden']);
+assert.deepStrictEqual(L.compute(seen, seen.today).tasks.find(t => t.id === pubDep.result).waitingOn, ['hidden']);
+// text people type stays text in the Sheet
+r = post('addNote', { goal: 'G-01', text: '=IMPORTXML("http://x","//a")' }); assert.ok(r.ok, r.error);
+assert.strictEqual(sheets.Updates.data.slice(1).filter(x => x[0]).pop()[5], '\'=IMPORTXML("http://x","//a")');
+assert.strictEqual(r.data.updates[r.data.updates.length - 1].text, '=IMPORTXML("http://x","//a")', 'read back without the quote');
+// IDs are never reused after a delete
+const gone = post('addTask', { goal: 'G-01', title: 'Temp', owner: 'Ravi K.', due: '2027-04-21' }).result;
+assert.ok(post('removeTask', { id: gone }).ok);
+const after = post('addTask', { goal: 'G-01', title: 'Temp 2', owner: 'Ravi K.', due: '2027-04-21' }).result;
+assert.notStrictEqual(after, gone);
+assert.match(sheets.Settings.data.find(x => /^Last IDs/.test(x[0]))[1], /T-\d+/);
+// someone else's change is not overwritten
+r = post('updateTask', { id: after, title: 'Temp 3', _was: { title: 'Temp 2' } }); assert.ok(r.ok, r.error);
+assert.match(post('updateTask', { id: after, title: 'Temp 4', _was: { title: 'Temp 2' } }).error, /Dinesh Y\. changed this .*while you were editing/);
+// 10 wrong passcodes in an hour lock editing, even with the right one
+for (let i = 0; i < 9; i++) post('checkPasscode', {}, 'guess' + i);
+assert.strictEqual(post('checkPasscode', {}).error, 'locked');
 // setup again keeps everything
-ctx.setup(); assert.strictEqual(get('see-goals').data.tasks.length, seen.tasks.length);
+const nBefore = get('see-goals').data.tasks.length; ctx.setup(); assert.strictEqual(get('see-goals').data.tasks.length, nBefore);
 console.log('server: all checks pass');

@@ -9,7 +9,7 @@ const m = Object.fromEntries(r.milestones.map(x => [x.id, x]));
 // goals: order, health, forecast, holdup
 assert.deepStrictEqual(r.goals.map(x => x.id), ['G-01', 'G-02', 'G-03', 'G-04', 'G-06', 'G-05']);
 assert.strictEqual(g['G-01'].health, 'Off track'); assert.strictEqual(g['G-01'].daysToSpare, -9); assert.strictEqual(g['G-01'].plannedFinish, '2027-04-10');
-assert.strictEqual(g['G-01'].holdup, 'Data migration test'); assert.strictEqual(g['G-01'].holdupWhy, 'Delayed by 6 days');
+assert.strictEqual(g['G-01'].holdup, 'Data migration test'); assert.strictEqual(g['G-01'].holdupWhy, 'Re-planned +18 days');
 assert.strictEqual(g['G-02'].health, 'At risk'); assert.strictEqual(g['G-02'].daysToSpare, 0); assert.strictEqual(g['G-02'].daysLeft, 88);
 assert.strictEqual(g['G-02'].holdup, 'Factory licence', 'blocked beats late'); assert.strictEqual(g['G-02'].holdupWaiting, 1);
 assert.strictEqual(g['G-02'].progress, '3 of 10 tasks done'); assert.strictEqual(g['G-02'].pct, 30);

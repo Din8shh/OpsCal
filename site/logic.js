@@ -3,8 +3,10 @@
    Output: the same records with every worked-out field filled in. Dates are "YYYY-MM-DD" strings. */
 var GoalLogic = (function () {
   var DAY = 86400000;
-  var TASK_STATUSES = ['Not started', 'In progress', 'Delayed', 'Blocked', 'Done'];
-  var APPROVAL_STATUSES = ['Not started', 'Waiting', 'Approved', 'Sent back'];
+  var TASK_STATUSES = ['Not started', 'In progress', 'Delayed', 'Blocked', 'Done', 'Cancelled'];
+  var APPROVAL_STATUSES = ['Not started', 'Waiting', 'Approved', 'Sent back', 'Cancelled'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function nice(d) { var p = String(d).split('-'); return (+p[2]) + ' ' + MON[+p[1] - 1]; }
   var GOAL_STATES = ['Active', 'Achieved', 'On hold', 'Dropped'];
   var PRIORITIES = ['High', 'Medium', 'Low'];
 
@@ -14,6 +16,7 @@ var GoalLogic = (function () {
   function maxDate(list) { var m = ''; list.forEach(function (d) { if (d && d > m) m = d; }); return m; }
   function deadline(t) { return t.revisedDue || t.due; }
   function isDone(t) { return t.status === 'Done' || t.status === 'Approved'; }
+  function isClosed(t) { return isDone(t) || t.status === 'Cancelled'; } // nothing more will happen on it
   function days(n) { return n + ' day' + (n === 1 ? '' : 's'); }
   function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
   function list(v) { return (Array.isArray(v) ? v : String(v || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean); }
@@ -50,8 +53,8 @@ var GoalLogic = (function () {
 
     // ---- tasks
     tasks.forEach(function (t) {
-      var dl = deadline(t), open = !isDone(t);
-      t.done = !open;
+      var dl = deadline(t), open = !isClosed(t);
+      t.done = !open; t.cancelled = t.status === 'Cancelled';
       t.currentDeadline = dl;
       if (!open) t.delayedBy = (t.doneOn && t.due && diff(t.doneOn, t.due) > 0) ? diff(t.doneOn, t.due) : 0;
       else t.delayedBy = (t.due && diff(today, t.due) > 0) ? diff(today, t.due) : 0;
@@ -59,14 +62,16 @@ var GoalLogic = (function () {
       t.daysLeft = dl ? diff(dl, today) : null;
       t.statusDays = t.statusSince ? Math.max(0, diff(today, t.statusSince)) : null;
       t.pending = !open ? '' : t.overdueBy > 0 ? 'Overdue' : (dl && t.daysLeft <= dueSoon) ? 'Due soon' : '';
-      t.waitingOn = open ? t.dependsOn.map(function (id) { return byId[id]; }).filter(function (d) { return d && !isDone(d); }).map(function (d) { return d.id; }) : [];
+      t.waitingOn = open ? t.dependsOn.filter(function (id) { return !byId[id] || !isClosed(byId[id]); }) : []; // an id we cannot see is confidential work, still open
       t.dependents = [];
       // Blockers: escalate to the goal owner, then to the Business Head
       t.escalatedTo = ''; t.escalationLevel = 0; t.clearOverdueBy = 0;
       if (t.status === 'Blocked') {
-        var owner = rawGoal[t.goal] ? rawGoal[t.goal].owner : '';
-        if (head && t.statusDays !== null && t.statusDays >= (escDays[1] || 3)) { t.escalatedTo = head.person; t.escalationLevel = 2; }
-        else if (owner && t.statusDays !== null && t.statusDays >= (escDays[0] || 1)) { t.escalatedTo = owner; t.escalationLevel = 1; }
+        var owner = rawGoal[t.goal] ? rawGoal[t.goal].owner : '', bh = head ? head.person : '';
+        if (owner === t.owner) owner = ''; if (bh === t.owner) bh = '';
+        var d = t.statusDays === null ? -1 : t.statusDays;
+        if (d >= (escDays[1] || 3) && (bh || owner)) { t.escalatedTo = bh || owner; t.escalationLevel = bh ? 2 : 1; }
+        else if (d >= (escDays[0] || 1) && (owner || bh)) { t.escalatedTo = owner || bh; t.escalationLevel = owner ? 1 : 2; }
         if (t.clearDate && diff(today, t.clearDate) > 0) t.clearOverdueBy = diff(today, t.clearDate);
       }
     });
@@ -75,7 +80,7 @@ var GoalLogic = (function () {
       // everything downstream that is still open
       var seen = {}, stack = t.dependents.slice();
       while (stack.length) { var id = stack.pop(); if (seen[id]) continue; seen[id] = 1; if (byId[id]) stack = stack.concat(byId[id].dependents); }
-      t.unblocks = Object.keys(seen).filter(function (id) { return byId[id] && !isDone(byId[id]); }).length;
+      t.unblocks = Object.keys(seen).filter(function (id) { return byId[id] && !isClosed(byId[id]); }).length;
       t.attention = attention(t, approvalWait);
       t.lateText = lateText(t);
     });
@@ -85,7 +90,7 @@ var GoalLogic = (function () {
       var c = copy(m);
       c.states = list(m.states);
       c.statesEff = c.states.length ? c.states : goalStatesOf(c.goal);
-      var mt = tasks.filter(function (t) { return t.milestone === m.id; });
+      var mt = tasks.filter(function (t) { return t.milestone === m.id && !t.cancelled; });
       var open = mt.filter(function (t) { return !t.done; });
       c.total = mt.length; c.doneCount = mt.length - open.length;
       c.progress = c.total ? c.doneCount + ' of ' + c.total + ' done' : 'No tasks yet';
@@ -100,6 +105,7 @@ var GoalLogic = (function () {
 
     // How one goal (or one state of it) stands against a target date
     function stats(gt, gm, target, active) {
+      gt = gt.filter(function (t) { return !t.cancelled; });
       var o = {}, open = gt.filter(function (t) { return !t.done; });
       o.total = gt.length; o.doneCount = gt.length - open.length;
       o.pct = gt.length ? Math.round(o.doneCount / gt.length * 100) : 0;
@@ -111,17 +117,20 @@ var GoalLogic = (function () {
       o.plannedFinish = (open.length || openMs.length) ? maxDate(open.map(deadline).concat(openMs)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
       o.daysToSpare = (target && o.plannedFinish) ? diff(target, o.plannedFinish) : null;
       // Holding things up: the open task in the worst trouble. Blocked and sent back count most.
+      var pastTarget = function (t) { return !!target && deadline(t) > target; };
+      var offPlan = o.daysToSpare !== null && o.daysToSpare < 0;
       var ranked = open.map(function (t) {
         var late = Math.max(t.overdueBy, t.delayedBy);
         var stuck = t.status === 'Blocked' || t.status === 'Sent back';
-        return { t: t, score: late + (stuck ? 1000 : 0) + (t.critical ? 0.5 : 0) + t.unblocks / 100, hit: late > 0 || stuck };
+        // a task re-planned to a new date it is still within is not holding anything up, unless the goal is now late because of it
+        return { t: t, score: late + (stuck ? 1000 : 0) + (t.critical ? 0.5 : 0) + t.unblocks / 100, hit: t.overdueBy > 0 || stuck || pastTarget(t) || (offPlan && t.delayedBy > 0) };
       }).filter(function (x) { return x.hit; }).sort(function (a, b) { return b.score - a.score; });
       var hold = ranked.length ? ranked[0].t : null;
       o.holdupId = hold ? hold.id : ''; o.holdup = hold ? hold.title : ''; o.holdupWhy = hold ? hold.lateText : ''; o.holdupWaiting = hold ? hold.unblocks : 0;
-      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.delayedBy > 0 || t.status === 'Delayed' || t.status === 'Blocked' || t.status === 'Sent back'; });
+      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back'; }) || gm.some(function (m) { return m.late; });
       if (!active) o.health = '';
       else if (o.daysToSpare !== null && o.daysToSpare < 0) o.health = 'Off track';
-      else if (target && diff(today, target) > 0 && (open.length || openMs.length)) o.health = 'Off track';
+      else if (target && diff(today, target) > 0 && (open.length || openMs.length || !gt.length)) o.health = 'Off track';
       else if (trouble) o.health = 'At risk';
       else o.health = 'On track';
       // Next step: the earliest open deadline, critical path first on a tie
@@ -200,7 +209,7 @@ var GoalLogic = (function () {
     if (t.status === 'Sent back') return { rank: 0, badge: 'Sent back', tone: 'red', why: t.delayReason || 'Approval sent back' };
     var waiting = t.type === 'Approval' && t.status === 'Waiting' && t.statusDays !== null ? 'Waiting on ' + (t.owner || 'the approver') + ' for ' + days(t.statusDays) : '';
     if (t.overdueBy > 0) return { rank: 1, badge: days(t.overdueBy) + ' late', tone: 'amber', why: waiting ? waiting + ', ' + days(t.overdueBy) + ' past due' : 'Overdue by ' + days(t.overdueBy) };
-    if (t.status === 'Delayed') return { rank: 2, badge: 'Delayed', tone: 'amber', why: 'Delayed by ' + days(t.delayedBy) + (t.delayReason ? ': ' + t.delayReason : '') };
+    if (t.status === 'Delayed') return { rank: 2, badge: 'Delayed', tone: 'amber', why: (t.delayedBy > 0 ? 'Delayed by ' + days(t.delayedBy) : t.revisedDue ? 'Moved to ' + nice(t.revisedDue) + ' (+' + days(diff(t.revisedDue, t.due)) + ')' : 'Delayed') + (t.delayReason ? ': ' + t.delayReason : '') };
     if (waiting && t.statusDays > approvalWait) return { rank: 3, badge: 'Waiting ' + days(t.statusDays), tone: 'violet', why: waiting };
     if (t.pending === 'Due soon') return { rank: 4, badge: t.daysLeft === 0 ? 'Due today' : t.daysLeft === 1 ? 'Due tomorrow' : 'Due in ' + days(t.daysLeft), tone: 'blue', why: '' };
     return null;
@@ -210,11 +219,12 @@ var GoalLogic = (function () {
     if (t.status === 'Blocked') return 'Blocked' + (t.statusDays ? ' for ' + days(t.statusDays) : '');
     if (t.status === 'Sent back') return 'Sent back' + (t.statusDays ? ' ' + days(t.statusDays) + ' ago' : '');
     if (t.overdueBy > 0) return days(t.overdueBy) + ' overdue';
+    if (t.revisedDue && t.due && t.revisedDue > t.due) return 'Re-planned +' + days(diff(t.revisedDue, t.due));
     if (t.delayedBy > 0) return 'Delayed by ' + days(t.delayedBy);
     return '';
   }
 
-  return { compute: compute, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, list: list,
+  return { compute: compute, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
     TASK_STATUSES: TASK_STATUSES, APPROVAL_STATUSES: APPROVAL_STATUSES, GOAL_STATES: GOAL_STATES, PRIORITIES: PRIORITIES };
 })();
 if (typeof module !== 'undefined') module.exports = GoalLogic;
