@@ -714,11 +714,11 @@ var store = (function () {
       '<div class="row2">' + ownerBlock('Goal owner', '', 'Who is accountable?') + F('Area', inSelect('area', s.areas, '', 'Pick an area')) + '</div>' + goalStatesBlock(null) + '</div>' +
       '<div data-step="2" style="display:none;flex-direction:column;gap:10px"><div class="msg info" id="msHelp"></div><div class="reprow ms2 rephead"><span>Milestone</span><span>Date</span><span></span></div><div id="msRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
       '<button type="button" class="link" style="align-self:flex-start" data-act="wizAddMs">' + '+ Add another milestone</button></div>' +
-      '<div data-step="3" style="display:none;flex-direction:column;gap:10px"><p class="muted" style="margin:0">Add the first few tasks now, or skip and add them from the goal page.</p><div class="reprow tk4 rephead"><span>Task</span><span>Owner</span><span>Due</span><span>Milestone</span><span></span></div><div id="tkRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
+      '<div data-step="3" style="display:none;flex-direction:column;gap:10px"><p class="muted" style="margin:0">Add the first few tasks now, or skip and add them from the goal page.</p><div class="msg info" id="tkHelp" style="display:none"></div><div class="reprow tk4 rephead"><span>Task</span><span>Owner</span><span>Due</span><span>Milestone</span><span></span></div><div id="tkRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
       '<button type="button" class="link" style="align-self:flex-start" data-act="wizAddTk">+ Add another task</button></div><div class="warns"></div>';
     function msRow(t, d) { return '<div class="reprow ms2"><div class="cell">' + inText('msTitle', t, 'e.g. Equipment ordered') + '</div><div class="cell">' + inDate('msDue', d) + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
     function msOptions() { return $$('#msRows .reprow', form).map(function (r, i) { var t = r.querySelector('[name=msTitle]').value.trim(); return t ? [String(i), t] : null; }).filter(Boolean); }
-    function tkRow() { return '<div class="reprow tk4"><div class="cell">' + inText('tkTitle', '', 'e.g. Get vendor quotes') + '</div><div class="cell">' + '<input type="text" name="tkOwner" list="dl-people" autocomplete="off" placeholder="Owner" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('tkTeam', settings().teams, '', 'Their team') + '</label></div><div class="cell">' + inDate('tkDue', '') + '</div><div class="cell">' + inSelect('tkMs', msOptions(), '', 'None') + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
+    function tkRow() { return '<div class="reprow tk4"><div class="cell">' + inText('tkTitle', '', 'e.g. Get vendor quotes') + '</div><div class="cell">' + '<input type="text" name="tkOwner" list="dl-people" autocomplete="off" placeholder="' + (checked('states').length > 1 ? 'State heads' : 'Owner') + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('tkTeam', settings().teams, '', 'Their team') + '</label></div><div class="cell">' + inDate('tkDue', '') + '</div><div class="cell">' + inSelect('tkMs', msOptions(), '', 'None') + '</div><button type="button" class="btn ghost icon sm" data-act="wizRemove" aria-label="Remove">' + icon('x', 15) + '</button></div>'; }
     wiz = { addMs: function () { var target = v('target'); $('#msRows', form).insertAdjacentHTML('beforeend', msRow('', '')); }, addTk: function () { $('#tkRows', form).insertAdjacentHTML('beforeend', tkRow()); } };
     function go(n) {
       step = n;
@@ -734,7 +734,10 @@ var store = (function () {
         if (!$('#msRows .reprow', form)) $('#msRows', form).innerHTML = msRow('', v('target')) + msRow('', '');
       }
       if (step === 3) {
-        var opts = msOptions();
+        var opts = msOptions(), ss = checked('states');
+        var help = $('#tkHelp', form); help.style.display = ss.length > 1 ? '' : 'none';
+        if (ss.length > 1) help.innerHTML = '<b>Leave Owner blank</b> and the task is repeated in all ' + ss.length + ' states, each copy owned by that state\'s head (' + esc(ss.map(function (x) { var h = stateHead(x); return L.stateCode(x) + ': ' + (h ? h.person : 'no head yet'); }).join(', ')) + '). <b>Type an owner</b> and it is one task done once for all states.';
+        $$('[name=tkOwner]', form).forEach(function (el) { el.placeholder = ss.length > 1 ? 'State heads' : 'Owner'; });
         $$('[name=tkMs]', form).forEach(function (sel) { var cur = sel.value; sel.innerHTML = '<option value="">None</option>' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); });
         if (!$('#tkRows .reprow', form)) $('#tkRows', form).innerHTML = tkRow() + tkRow();
       }
@@ -744,7 +747,16 @@ var store = (function () {
       var ms = skipMs ? [] : $$('#msRows .reprow', form).map(function (r) { return { title: r.querySelector('[name=msTitle]').value.trim(), due: r.querySelector('[name=msDue]').value }; });
       var tasks = step < 3 ? [] : $$('#tkRows .reprow', form).map(function (r) { return { title: r.querySelector('[name=tkTitle]').value.trim(), owner: r.querySelector('[name=tkOwner]').value.trim(), ownerTeam: r.querySelector('[name=tkTeam]').value, due: r.querySelector('[name=tkDue]').value, milestoneIndex: r.querySelector('[name=tkMs]').value }; })
         .filter(function (t) { return t.title; });
-      tasks.forEach(function (t) { if (t.milestoneIndex === '') delete t.milestoneIndex; if (!t.owner) throw new Error('Add an owner for "' + t.title + '".'); if (!t.due) throw new Error('Add a due date for "' + t.title + '".'); });
+      var gss = checked('states');
+      tasks.forEach(function (t) {
+        if (t.milestoneIndex === '') delete t.milestoneIndex;
+        if (!t.due) throw new Error('Add a due date for "' + t.title + '".');
+        if (!t.owner && gss.length > 1) {
+          var none = gss.filter(function (x) { return !stateHead(x); });
+          if (none.length) throw new Error('No state head is saved yet for ' + none.join(', ') + '. Type an owner for "' + t.title + '", or add it from the goal page after saving the state heads on the Teams page.');
+          t.repeat = true; t.perState = gss.map(function (x) { return { state: x, owner: stateHead(x).person, due: t.due }; });
+        } else if (!t.owner) throw new Error('Add an owner for "' + t.title + '".');
+      });
       ms.forEach(function (m) { if (m.title && !m.due) throw new Error('Add a date for the milestone "' + m.title + '".'); });
       return { title: v('title'), doneMeans: v('doneMeans'), target: v('target'), owner: v('owner'), ownerTeam: v('ownerTeam'), area: v('area'), priority: v('priority'), milestones: ms, tasks: tasks,
         states: checked('states'), stateTargets: readStateTargets(), confidential: !!v('confidential') };
@@ -830,7 +842,7 @@ var store = (function () {
     var s = settings();
     function depOptions(g) {
       var ex = {}; if (t) { var st = [t.id]; while (st.length) { var x = M.t[st.pop()]; if (!x || ex[x.id]) continue; ex[x.id] = 1; st = st.concat(x.dependents); } }
-      return tasksOf(g).filter(function (x) { return !ex[x.id] && (!o.before || x.id !== o.before.id); }).sort(by(function (x) { return x.currentDeadline; }));
+      return tasksOf(g).filter(function (x) { return !ex[x.id] && (!o.before || x.id !== o.before.id) && !(t && t.group && x.group === t.group); }).sort(by(function (x) { return x.currentDeadline; }));
     }
     function depsHtml(g) {
       var list = depOptions(g), sel = t ? t.dependsOn : [];
@@ -857,8 +869,9 @@ var store = (function () {
         (how === 'repeat' ? '<div class="reprow ps3 rephead"><span>State</span><span>Owner</span><span>Due</span></div><div id="psRows" style="display:flex;flex-direction:column;gap:8px">' + ss.map(function (x) {
           var c = cur[x] || {};
           var hd = stateHead(x), ov = c.o !== undefined ? c.o : hd ? hd.person : '';
-          return '<div class="reprow ps3" data-state="' + esc(x) + '"><span class="psl">' + esc(x) + (hd ? '<small>Head: ' + esc(hd.person) + '</small>' : '') + '</span><div class="cell"><input type="text" name="psOwner" list="dl-people" autocomplete="off" placeholder="' + (hd ? 'Same as above' : 'No state head saved yet') + '" value="' + esc(ov) + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('psTeam', settings().teams, c.tm || '', 'Their team') + '</label></div><div class="cell"><input type="date" name="psDue" value="' + esc(c.d || '') + '"></div></div>';
-        }).join('') + '</div><p class="muted" style="margin:0;font-size:12.5px">Each state\'s head is filled in. Change any of them, or leave a row blank to use the owner and due date above. Set state heads on the Teams page.</p>' : '');
+          return '<div class="reprow ps3" data-state="' + esc(x) + '"><span class="psl">' + esc(x) + (hd ? '<small>Head: ' + esc(hd.person) + '</small>' : '') + '</span><div class="cell"><input type="text" name="psOwner" list="dl-people" autocomplete="off" placeholder="' + (hd ? 'Owner' : 'No state head yet: type a name') + '" value="' + esc(ov) + '" data-owner><label class="f new-team" style="display:none;margin-top:6px">' + inSelect('psTeam', settings().teams, c.tm || '', 'Their team') + '</label></div><div class="cell"><input type="date" name="psDue" value="' + esc(c.d || '') + '"></div></div>';
+        }).join('') + '</div><p class="muted" style="margin:0;font-size:12.5px">Each state\'s head is filled in as the owner. Change any of them here. A blank date uses the due date above. Set state heads on the Teams page.</p>' : '');
+      var ob = $('.owner-block', form); if (ob) ob.style.visibility = how === 'repeat' && ss.length > 1 ? 'hidden' : '';
       watchOwners();
     }
     function msSelect(g, val) { return inSelect('milestone', msOf(g).map(function (m) { return [m.id, m.title + ' · ' + fmtS(m.due)]; }), val, 'Not in a milestone'); }
@@ -900,9 +913,9 @@ var store = (function () {
           d.repeat = true;
           d.perState = $$('#psRows .reprow', form).map(function (r) {
             var ow = r.querySelector('[name=psOwner]').value.trim(), du = r.querySelector('[name=psDue]').value;
-            if (!(ow || d.owner)) throw new Error('Add an owner for ' + r.dataset.state + ', or one above for every state.');
+            if (!ow) throw new Error('Add an owner for ' + r.dataset.state + '.');
             if (!(du || d.due)) throw new Error('Add a due date for ' + r.dataset.state + ', or one above for every state.');
-            return { state: r.dataset.state, owner: ow || d.owner, ownerTeam: ow ? r.querySelector('[name=psTeam]').value : d.ownerTeam, due: du || d.due };
+            return { state: r.dataset.state, owner: ow, ownerTeam: r.querySelector('[name=psTeam]').value, due: du || d.due };
           });
         }
         if (t && t.group) d.renameGroup = !!v('renameGroup');

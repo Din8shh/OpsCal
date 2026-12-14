@@ -165,6 +165,12 @@ assert.strictEqual(sheets['Teams & People'].data.find(x => x[1] === 'Manoj T.')[
 r = post('setStateHead', { state: 'Haryana', person: 'Sunil P.' }); assert.ok(r.ok, r.error);
 assert.strictEqual(r.data.people.find(x => x.person === 'Manoj T.').state, '', 'one head per state');
 assert.match(post('setStateHead', { state: 'Goa', person: 'X' }).error, /not on the list/);
+// first tasks of a new goal can be repeated in each state, each with its own owner
+r = post('addGoal', { title: 'Park the machines', owner: 'Sunil P.', target: '2027-08-31', states: ['Punjab', 'Haryana'], tasks: [{ title: 'Move machines to parking', due: '2027-05-31', repeat: true, perState: [{ state: 'Punjab', owner: 'Ravi K.', due: '2027-05-31' }, { state: 'Haryana', owner: 'Sunil P.', due: '2027-05-20' }] }] });
+assert.ok(r.ok, r.error);
+const mv = r.data.tasks.filter(t => t.goal === r.result);
+assert.deepStrictEqual(mv.map(t => [t.states[0], t.owner, t.due]), [['Punjab', 'Ravi K.', '2027-05-31'], ['Haryana', 'Sunil P.', '2027-05-20']]);
+assert.ok(mv[0].group && mv[0].group === mv[1].group);
 
 // ---- Approval chain: request -> Head office -> Business Head -> Finance (Business Head left out)
 r = post('addTask', { goal: W, title: 'Prepare the lease proposal', owner: 'Ravi K.', due: '2027-03-22' }); const reqId = r.result;

@@ -124,7 +124,7 @@ var GoalActions = (function () {
       var ms = (d.milestones || []).filter(function (m) { return str(m.title); }).map(function (m) { return milestone(db, ctx, { goal: g.id, title: m.title, due: m.due || g.target, states: m.states || [] }); });
       (d.tasks || []).filter(function (t) { return str(t.title); }).forEach(function (t) {
         var m = ms[Number(t.milestoneIndex)];
-        A.addTask(db, { goal: g.id, milestone: m ? m.id : '', title: t.title, owner: t.owner, ownerTeam: t.ownerTeam, due: t.due, type: t.type, states: t.states || [] }, ctx, true);
+        A.addTask(db, { goal: g.id, milestone: m ? m.id : '', title: t.title, owner: t.owner, ownerTeam: t.ownerTeam, due: t.due, type: t.type, states: t.states || [], repeat: t.repeat, perState: t.perState }, ctx, true);
       });
       log(db, ctx, g.id, g.id, 'Created the goal');
       return g.id;
