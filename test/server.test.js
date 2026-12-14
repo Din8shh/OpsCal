@@ -254,8 +254,8 @@ assert.match(sheets.Settings.data.find(x => /^Last IDs/.test(x[0]))[1], /T-\d+/)
 // someone else's change is not overwritten
 r = post('updateTask', { id: after, title: 'Temp 3', _was: { title: 'Temp 2' } }); assert.ok(r.ok, r.error);
 assert.match(post('updateTask', { id: after, title: 'Temp 4', _was: { title: 'Temp 2' } }).error, /Dinesh Y\. changed this .*while you were editing/);
-// 10 wrong passcodes in an hour lock editing, even with the right one
-for (let i = 0; i < 9; i++) post('checkPasscode', {}, 'guess' + i);
+// 30 wrong passcodes in an hour lock editing, even with the right one
+for (let i = 0; i < 28; i++) post('checkPasscode', {}, 'guess' + i);
 assert.strictEqual(post('checkPasscode', {}).error, 'locked');
 // setup again keeps everything
 const nBefore = get('see-goals').data.tasks.length; ctx.setup(); assert.strictEqual(get('see-goals').data.tasks.length, nBefore);

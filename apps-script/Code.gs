@@ -115,10 +115,11 @@ function doPost(e) {
   } finally { try { lock.releaseLock(); } catch (x) {} }
 }
 
-// Wrong codes: after 10 wrong tries in an hour, that code is refused (even the right one) until the hour is over.
-var MAX_TRIES = 10;
+// Wrong codes: after too many wrong tries in a clock hour, that code is refused (even the right one) until the hour is over.
+// The count is shared by everyone (Apps Script can't tell people apart), so the limits are high enough that a few typos never lock the team out.
+var MAX_TRIES = { edit: 30, view: 100 };
 function tryKey_(kind) { return 'bad-' + kind + '-' + Utilities.formatDate(new Date(), 'UTC', 'yyyyMMddHH'); }
-function locked_(kind) { return Number(CacheService.getScriptCache().get(tryKey_(kind)) || 0) >= MAX_TRIES; }
+function locked_(kind) { return Number(CacheService.getScriptCache().get(tryKey_(kind)) || 0) >= MAX_TRIES[kind]; }
 function badTry_(kind) { var c = CacheService.getScriptCache(), k = tryKey_(kind); c.put(k, String(Number(c.get(k) || 0) + 1), 3700); }
 
 // ---------------------------------------------------------------- data access
