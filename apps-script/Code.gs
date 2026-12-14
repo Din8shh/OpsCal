@@ -7,55 +7,67 @@
    The codes are copied into Script Properties by setup and are never stored in the Sheet.
    ========================================================================== */
 var VIEW_CODE = 'change-me-view';      // everyone types this once per device to open the website
-var EDIT_PASSCODE = 'change-me-edit';  // only the strategy team: unlocks Edit mode
+var EDIT_PASSCODE = 'change-me-edit';  // only the strategy team: asked the first time someone saves a change
 
-var STATUSES = ['Not started', 'In progress', 'Done', 'Delayed', 'Blocked'];
-var STATES = ['Active', 'Achieved', 'On hold', 'Dropped'];
-var DEFAULT_CATEGORIES = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'];
-var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy'];
+var DEFAULT_AREAS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'];
+var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'];
+var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
+var DEFAULT_CHAIN = ['Head office', 'Business Head', 'Finance'];
 
+// Columns of each tab. "auto" columns are worked out by the tracker and rewritten on every change and every morning.
 var TABLES = {
-  Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Target date', 'Goal owner', 'State',
-                  'Health', 'Progress', 'Days left', 'Planned finish', 'Days to spare', 'Biggest holdup', 'Last updated'],
-           keys: ['id', 'title', 'doneMeans', 'target', 'owner', 'state',
-                  'health', 'progress', 'daysLeft', 'plannedFinish', 'daysToSpare', 'holdup', 'lastUpdated'],
-           dates: ['target', 'plannedFinish', 'lastUpdated'] },
-  Tasks: { cols: ['Task ID', 'Goal', 'Task', 'Milestone', 'Category', 'Owning team', 'Owner', 'Supporting teams', 'Depends on',
-                  'Start date', 'End date', 'Due date', 'Revised due date', 'Status', 'Delay reason', 'Remarks', 'Done on',
-                  'Delayed by (days)', 'Waiting on', 'Pending', 'Critical path', 'Last updated'],
-           keys: ['id', 'goal', 'title', 'milestone', 'category', 'team', 'owner', 'supportingTeams', 'dependsOn',
-                  'start', 'end', 'due', 'revisedDue', 'status', 'delayReason', 'remarks', 'doneOn',
-                  'delayedBy', 'waitingOn', 'pending', 'critical', 'lastUpdated'],
-           dates: ['start', 'end', 'due', 'revisedDue', 'doneOn', 'lastUpdated'],
-           lists: ['supportingTeams', 'dependsOn'] },
-  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active'], keys: ['team', 'person', 'role', 'active'], dates: [] }
+  Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Target date', 'Goal owner', 'Area', 'Priority', 'State', 'Confidential', 'States', 'File link', 'Last updated',
+                  'Health', 'Progress', 'Forecast finish', 'Days to spare', 'Holding things up'],
+           keys: ['id', 'title', 'doneMeans', 'target', 'owner', 'area', 'priority', 'state', 'confidential', 'states', 'link', 'lastUpdated',
+                  'health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'],
+           dates: ['target', 'lastUpdated', 'plannedFinish'], lists: ['states'], bools: ['confidential'], auto: ['health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'] },
+  'Goal states': { cols: ['Goal ID', 'State', 'Target date', 'Health', 'Forecast finish'], keys: ['goal', 'state', 'target', 'health', 'plannedFinish'],
+           dates: ['target', 'plannedFinish'], auto: ['health', 'plannedFinish'] },
+  Milestones: { cols: ['Milestone ID', 'Goal ID', 'Milestone', 'Due date', 'States', 'File link', 'Last updated', 'Progress', 'Forecast', 'Health'],
+           keys: ['id', 'goal', 'title', 'due', 'states', 'link', 'lastUpdated', 'progress', 'forecast', 'health'],
+           dates: ['due', 'lastUpdated', 'forecast'], lists: ['states'], auto: ['progress', 'forecast', 'health'] },
+  Tasks: { cols: ['Task ID', 'Goal ID', 'Milestone ID', 'Type', 'Task', 'States', 'Repeat group', 'Owner', 'Team', 'Supporting teams', "Can't start until",
+                  'Start date', 'Due date', 'Revised due date', 'Status', 'Status since', 'Reason', 'Blocker type', 'Must be cleared by', 'Expected to clear',
+                  'Remarks', 'File link', 'Done on', 'Last updated', 'Delayed by (days)', 'Needs attention', 'Escalated to'],
+           keys: ['id', 'goal', 'milestone', 'type', 'title', 'states', 'group', 'owner', 'team', 'supportingTeams', 'dependsOn',
+                  'start', 'due', 'revisedDue', 'status', 'statusSince', 'delayReason', 'blockerType', 'clearBy', 'clearDate',
+                  'remarks', 'link', 'doneOn', 'lastUpdated', 'delayedBy', 'attentionText', 'escalatedTo'],
+           dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
+           auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
+  Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
+  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Works in states', 'State head of', 'Active'], keys: ['team', 'person', 'role', 'states', 'state', 'active'], dates: [], lists: ['states'] }
 };
-var AUTO = { Goals: ['health', 'progress', 'daysLeft', 'plannedFinish', 'daysToSpare', 'holdup'],
-             Tasks: ['delayedBy', 'waitingOn', 'pending', 'critical'] };
+var NUMBERS = ['daysToSpare', 'delayedBy'];
+var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
+var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];
 
 // ---------------------------------------------------------------- setup
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  Object.keys(TABLES).forEach(function (name) {
+  TAB_ORDER.forEach(function (name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
     var cols = TABLES[name].cols;
-    if (sh.getLastRow() === 0) {
+    var head = sh.getLastRow() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String) : [];
+    if (head.join('|') !== cols.join('|')) {
+      // new or older layout: keep any rows (matched by column name) and rewrite them in the current layout
+      var rows = sh.getLastRow() > 1 ? readTable_(ss, name) : [];
+      sh.clearContents();
       sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
       sh.setFrozenRows(1);
+      if (rows.length) writeTable_(ss, name, rows);
     }
   });
   var st = ss.getSheetByName('Settings') || ss.insertSheet('Settings');
-  if (st.getLastRow() === 0) {
-    st.getRange(1, 1, 5, 2).setValues([
-      ['Setting', 'Value'],
-      ['Due soon window (days)', 7],
-      ['Categories', DEFAULT_CATEGORIES.join(', ')],
-      ['Teams', DEFAULT_TEAMS.join(', ')],
-      ['Statuses', STATUSES.join(', ')]
-    ]);
-    st.getRange(1, 1, 1, 2).setFontWeight('bold');
-    st.setFrozenRows(1);
-  }
+  if (st.getLastRow() === 0) { st.getRange(1, 1, 1, 2).setValues([['Setting', 'Value']]).setFontWeight('bold'); st.setFrozenRows(1); }
+  var have = st.getDataRange().getValues().map(function (r) { return String(r[0]); });
+  [['Due soon window (days)', 7],
+   ['Flag approvals waiting longer than (days)', 3],
+   ['Escalate blockers after (days)', '1, 3'],
+   ['Areas', DEFAULT_AREAS.join(', ')],
+   ['Teams', DEFAULT_TEAMS.join(', ')],
+   ['States', DEFAULT_STATES.join(', ')],
+   ['Approval chain', DEFAULT_CHAIN.join(', ')]
+  ].forEach(function (row) { if (have.indexOf(row[0]) < 0) st.appendRow(row); });
   var first = ss.getSheetByName('Sheet1');
   if (first && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
   // Codes left as 'change-me-...' are not stored, so blanking them after setup keeps the stored ones.
@@ -74,144 +86,112 @@ function setup() {
 function dailyRecalc() { recalc_(); }
 
 // ---------------------------------------------------------------- web API
+// The view code opens the website without confidential goals. The edit passcode never goes in a web address:
+// it is sent in the body of a POST ("load" gets everything, including confidential goals).
 function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
-    var props = PropertiesService.getScriptProperties();
-    if (p.code !== props.getProperty('VIEW_CODE') && p.code !== props.getProperty('EDIT_PASSCODE')) return json_({ ok: false, error: 'wrong-view-code' });
-    return json_({ ok: true, data: computed_() });
+    if (locked_('view')) return json_({ ok: false, error: 'locked' });
+    if (p.code !== PropertiesService.getScriptProperties().getProperty('VIEW_CODE')) { badTry_('view'); return json_({ ok: false, error: 'wrong-view-code' }); }
+    return json_({ ok: true, data: visible_(stored_(), false) });
   } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); }
 }
 
 function doPost(e) {
   var body;
   try { body = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'Bad request' }); }
-  if (body.passcode !== PropertiesService.getScriptProperties().getProperty('EDIT_PASSCODE')) return json_({ ok: false, error: 'wrong-passcode' });
+  if (locked_('edit')) return json_({ ok: false, error: 'locked' });
+  if (body.passcode !== PropertiesService.getScriptProperties().getProperty('EDIT_PASSCODE')) { badTry_('edit'); return json_({ ok: false, error: 'wrong-passcode' }); }
+  if (body.action === 'load') { try { return json_({ ok: true, data: stored_() }); } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); } }
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
-    var result = ACTIONS[body.action] ? ACTIONS[body.action](body.data || {}) : fail_('Unknown action');
-    recalc_();
-    return json_({ ok: true, result: result || null, data: computed_() });
+    var db = load_(), snap = GoalActions.snapshot(db);
+    var result = GoalActions.run(db, body.action, body.data || {}, { today: today_(), now: now_(), who: String(body.who || '').slice(0, 60) });
+    if (body.action !== 'checkPasscode') { fillAuto_(db); save_(db); saveLastIds_(db.settings.lastIds); }
+    return json_({ ok: true, result: result || null, created: GoalActions.created(snap, db), data: stored_(db) });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   } finally { try { lock.releaseLock(); } catch (x) {} }
 }
 
-var ACTIONS = {
-  checkPasscode: function () { return 'ok'; },
-  addGoal: function (d) {
-    var db = load_();
-    req_(d, ['title', 'target', 'owner']); date_(d.target, 'Target date');
-    ensurePerson_(db, d.owner, d.ownerTeam);
-    var id = nextId_(db.goals, 'G-', 2);
-    db.goals.push({ id: id, title: d.title, doneMeans: d.doneMeans || '', target: d.target, owner: d.owner, state: 'Active', lastUpdated: today_() });
-    var ownerTeam = teamOf_(db, d.owner);
-    task_(db, { goal: id, title: d.finalMilestone || 'Goal achieved', milestone: true, category: d.category || DEFAULT_CATEGORIES[1],
-      team: ownerTeam || 'Strategy', owner: d.owner, start: d.target, end: d.target, due: d.target });
-    save_(db); return id;
-  },
-  updateGoal: function (d) {
-    var db = load_(); var g = find_(db.goals, d.id);
-    ['title', 'doneMeans', 'target', 'owner', 'state'].forEach(function (k) { if (d[k] !== undefined) g[k] = d[k]; });
-    req_(g, ['title', 'target', 'owner']); date_(g.target, 'Target date');
-    if (STATES.indexOf(g.state) < 0) fail_('State must be one of: ' + STATES.join(', '));
-    ensurePerson_(db, g.owner, d.ownerTeam);
-    g.lastUpdated = today_(); save_(db); return g.id;
-  },
-  removeGoal: function (d) {
-    var db = load_(); var g = find_(db.goals, d.id);
-    var started = db.tasks.filter(function (t) { return t.goal === g.id && t.status !== 'Not started'; });
-    if (started.length) fail_('This goal has work that has started or is done. Set its state to Dropped instead, so the record is kept.');
-    db.tasks = db.tasks.filter(function (t) { return t.goal !== g.id; });
-    db.goals = db.goals.filter(function (x) { return x.id !== g.id; });
-    save_(db); return g.id;
-  },
-  addTask: function (d) {
-    var db = load_(); find_(db.goals, d.goal);
-    var t = task_(db, d);
-    if (d.beforeTaskId) { // "Add step before": the next step now depends on the new task
-      var next = find_(db.tasks, d.beforeTaskId);
-      if (next.dependsOn.indexOf(t.id) < 0) next.dependsOn.push(t.id);
-      next.lastUpdated = today_();
-    }
-    save_(db); return t.id;
-  },
-  updateTask: function (d) {
-    var db = load_(); var t = find_(db.tasks, d.id);
-    ['title', 'milestone', 'category', 'team', 'owner', 'supportingTeams', 'dependsOn', 'start', 'end', 'due', 'revisedDue', 'remarks'].forEach(function (k) {
-      if (d[k] !== undefined) t[k] = d[k];
-    });
-    checkTask_(db, t); ensurePerson_(db, t.owner, d.ownerTeam || t.team);
-    t.lastUpdated = today_(); save_(db); return t.id;
-  },
-  updateStatus: function (d) {
-    var db = load_(); var t = find_(db.tasks, d.id);
-    if (STATUSES.indexOf(d.status) < 0) fail_('Status must be one of: ' + STATUSES.join(', '));
-    if (d.status === 'Delayed' && (!d.revisedDue || !d.delayReason)) fail_('Delayed needs a revised due date and a delay reason.');
-    if (d.status === 'Blocked' && !d.delayReason) fail_('Blocked needs a delay reason.');
-    t.status = d.status;
-    if (d.revisedDue !== undefined) { if (d.revisedDue) date_(d.revisedDue, 'Revised due date'); t.revisedDue = d.revisedDue; }
-    if (d.delayReason !== undefined) t.delayReason = d.delayReason;
-    if (d.remarks !== undefined) t.remarks = d.remarks;
-    if (d.status === 'Done') { t.doneOn = d.doneOn || today_(); date_(t.doneOn, 'Done on'); } else t.doneOn = '';
-    t.lastUpdated = today_(); save_(db); return t.id;
-  },
-  removeTask: function (d) {
-    var db = load_(); var t = find_(db.tasks, d.id);
-    if (t.status !== 'Not started') fail_('Only Not started tasks can be removed. Done or started work is kept.');
-    db.tasks = db.tasks.filter(function (x) { return x.id !== t.id; });
-    db.tasks.forEach(function (x) { x.dependsOn = x.dependsOn.filter(function (id) { return id !== t.id; }); });
-    save_(db); return t.id;
-  },
-  addPerson: function (d) { var db = load_(); req_(d, ['person', 'team']); ensurePerson_(db, d.person, d.team, d.role); save_(db); return d.person; },
-  updateSettings: function (d) {
-    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings');
-    var vals = sh.getDataRange().getValues();
-    for (var i = 1; i < vals.length; i++) if (String(vals[i][0]).indexOf('Due soon') === 0 && d.dueSoonDays) sh.getRange(i + 1, 2).setValue(Number(d.dueSoonDays));
-    return 'ok';
-  }
-};
-
-function task_(db, d) {
-  var t = { id: nextId_(db.tasks, 'T-', 4), goal: d.goal, title: d.title, milestone: !!d.milestone, category: d.category, team: d.team,
-    owner: d.owner || '', supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', end: d.end || '',
-    due: d.due, revisedDue: '', status: 'Not started', delayReason: '', remarks: d.remarks || '', doneOn: '', lastUpdated: today_() };
-  checkTask_(db, t); ensurePerson_(db, t.owner, d.ownerTeam || t.team);
-  db.tasks.push(t); return t;
-}
-function checkTask_(db, t) {
-  req_(t, ['title', 'category', 'team', 'due']);
-  ['start', 'end', 'due', 'revisedDue'].forEach(function (k) { if (t[k]) date_(t[k], k); });
-  if (t.start && t.end && t.start > t.end) fail_('Start date is after end date.');
-  var cats = settings_().categories; if (cats.indexOf(t.category) < 0) fail_('Category must be one of: ' + cats.join(', '));
-  t.dependsOn = (t.dependsOn || []).filter(function (id) { return id && id !== t.id; });
-  t.dependsOn.forEach(function (id) { find_(db.tasks, id); });
-}
+// Wrong codes: after too many wrong tries in a clock hour, that code is refused (even the right one) until the hour is over.
+// The count is shared by everyone (Apps Script can't tell people apart), so the limits are high enough that a few typos never lock the team out.
+var MAX_TRIES = { edit: 30, view: 100 };
+function tryKey_(kind) { return 'bad-' + kind + '-' + Utilities.formatDate(new Date(), 'UTC', 'yyyyMMddHH'); }
+function locked_(kind) { return Number(CacheService.getScriptCache().get(tryKey_(kind)) || 0) >= MAX_TRIES[kind]; }
+function badTry_(kind) { var c = CacheService.getScriptCache(), k = tryKey_(kind); c.put(k, String(Number(c.get(k) || 0) + 1), 3700); }
 
 // ---------------------------------------------------------------- data access
+// The website gets the stored records and works everything else out itself, with the same rules.
+function stored_(db) {
+  db = db || load_();
+  return { goals: db.goals, goalStates: db.goalStates, milestones: db.milestones, tasks: db.tasks, people: db.people, updates: db.updates.slice(-1500), settings: db.settings, today: today_() };
+}
+// Leave out confidential goals and everything under them
+function visible_(data, full) {
+  if (full) return data;
+  var hide = {}; data.goals.forEach(function (g) { if (GoalLogic.yes(g.confidential)) hide[g.id] = 1; });
+  var keep = function (r) { return !hide[r.goal]; };
+  var out = {}; for (var k in data) out[k] = data[k];
+  out.goals = data.goals.filter(function (g) { return !hide[g.id]; });
+  out.goalStates = (data.goalStates || []).filter(keep);
+  out.milestones = data.milestones.filter(keep);
+  // A visible task that waits on a hidden one shows "a confidential task" (no ID or title) until it is done
+  var hiddenOpen = {}; data.tasks.forEach(function (t) { if (hide[t.goal] && !GoalLogic.isClosed(t)) hiddenOpen[t.id] = 1; });
+  out.tasks = data.tasks.filter(keep).map(function (t) {
+    var deps = GoalLogic.list(t.dependsOn);
+    if (!deps.some(function (id) { return /^T-/.test(id) && !data.tasks.some(function (x) { return x.id === id && !hide[x.goal]; }); })) return t;
+    var c = {}; for (var k in t) c[k] = t[k];
+    var seen = false;
+    c.dependsOn = deps.filter(function (id) {
+      if (data.tasks.some(function (x) { return x.id === id && !hide[x.goal]; })) return true;
+      if (hiddenOpen[id] && !seen) { seen = true; return true; }
+      return false;
+    }).map(function (id) { return hiddenOpen[id] ? 'hidden' : id; });
+    return c;
+  });
+  out.updates = data.updates.filter(keep);
+  return out;
+}
 function load_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  return { goals: readTable_(ss, 'Goals'), tasks: readTable_(ss, 'Tasks'), people: readTable_(ss, 'Teams & People') };
+  var db = {};
+  DB_KEYS.forEach(function (p) { db[p[0]] = readTable_(ss, p[1]); });
+  db.settings = settings_();
+  return db;
 }
 function save_(db) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  writeTable_(ss, 'Goals', db.goals); writeTable_(ss, 'Tasks', db.tasks); writeTable_(ss, 'Teams & People', db.people);
+  DB_KEYS.forEach(function (p) { writeTable_(ss, p[1], db[p[0]] || []); });
 }
+function fillAuto_(db) {
+  var c = GoalLogic.compute(db, today_());
+  var by = function (rows) { var m = {}; rows.forEach(function (r) { m[r.id] = r; }); return m; };
+  var g = by(c.goals), m = by(c.milestones), t = by(c.tasks);
+  db.goals.forEach(function (x) { var y = g[x.id]; TABLES.Goals.auto.forEach(function (k) { x[k] = y[k]; }); if (y.holdup) x.holdup = y.holdup + ' (' + y.holdupWhy + ')'; });
+  db.milestones.forEach(function (x) { var y = m[x.id]; TABLES.Milestones.auto.forEach(function (k) { x[k] = y[k]; }); });
+  db.tasks.forEach(function (x) { var y = t[x.id]; x.team = y.team; x.delayedBy = y.delayedBy || ''; x.attentionText = y.attention ? y.attention.badge : ''; x.escalatedTo = y.escalatedTo || ''; });
+  (db.goalStates || []).forEach(function (x) { var y = g[x.goal] && g[x.goal].byState[x.state]; x.health = y ? y.health : ''; x.plannedFinish = y ? y.plannedFinish : ''; });
+}
+function recalc_() { var db = load_(); fillAuto_(db); save_(db); }
+
 function readTable_(ss, name) {
   var def = TABLES[name], sh = ss.getSheetByName(name);
-  if (!sh) fail_('Missing tab "' + name + '". Run setup first.');
+  if (!sh) throw new Error('Missing tab "' + name + '". Run setup first.');
   var vals = sh.getDataRange().getValues(); if (vals.length < 2) return [];
   var head = vals[0].map(String), tz = ss.getSpreadsheetTimeZone();
   return vals.slice(1).filter(function (r) { return String(r[0]).trim() !== ''; }).map(function (r) {
     var o = {};
     def.keys.forEach(function (k, i) {
+      if ((def.auto || []).indexOf(k) >= 0) return;
       var j = head.indexOf(def.cols[i]); var v = j < 0 ? '' : r[j];
       if (def.dates.indexOf(k) >= 0) v = v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v || '').slice(0, 10);
+      else if (k === 'at') v = v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm') : String(v || '');
       else if ((def.lists || []).indexOf(k) >= 0) v = String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-      else if (k === 'milestone' || k === 'critical') v = v === true || String(v).toLowerCase() === 'yes';
       else if (k === 'active') v = !(v === false || String(v).toLowerCase() === 'no');
-      else v = (v === null || v === undefined) ? '' : (typeof v === 'number' ? v : String(v).trim());
+      else if ((def.bools || []).indexOf(k) >= 0) v = GoalLogic.yes(v);
+      else v = (v === null || v === undefined) ? '' : String(v).trim().replace(/^'(?=[=+\-@])/, '');
       o[k] = v;
     });
     return o;
@@ -223,203 +203,816 @@ function writeTable_(ss, name, rows) {
     return def.keys.map(function (k) {
       var v = o[k];
       if (def.dates.indexOf(k) >= 0) return v ? Utilities.parseDate(String(v), tz, 'yyyy-MM-dd') : '';
-      if ((def.lists || []).indexOf(k) >= 0 || k === 'waitingOn') return Array.isArray(v) ? v.join(', ') : (v || '');
-      if (k === 'milestone' || k === 'critical') return v ? 'Yes' : '';
+      if ((def.lists || []).indexOf(k) >= 0) return Array.isArray(v) ? v.join(', ') : (v || '');
       if (k === 'active') return v === false ? 'No' : 'Yes';
-      return v === undefined || v === null ? '' : v;
+      if ((def.bools || []).indexOf(k) >= 0) return GoalLogic.yes(v) ? 'Yes' : '';
+      if (v === undefined || v === null) return '';
+      // Text people typed stays text: "=..." or "+91..." is not run as a formula
+      if (typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
+      return v;
     });
   });
   var last = sh.getLastRow();
   if (last > 1) sh.getRange(2, 1, last - 1, def.cols.length).clearContent();
   if (out.length) {
-    sh.getRange(2, 1, out.length, def.cols.length).setValues(out);
+    // Typed text such as "1/4" or "007" must not turn into a date or a number
+    sh.getRange(2, 1, out.length, def.cols.length).setNumberFormat('@');
     def.dates.forEach(function (k) { sh.getRange(2, def.keys.indexOf(k) + 1, out.length, 1).setNumberFormat('dd-mmm-yyyy'); });
+    def.keys.forEach(function (k, i) { if (NUMBERS.indexOf(k) >= 0) sh.getRange(2, i + 1, out.length, 1).setNumberFormat('0'); });
+    sh.getRange(2, 1, out.length, def.cols.length).setValues(out);
   }
 }
 function settings_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings');
-  var s = { dueSoonDays: 7, categories: DEFAULT_CATEGORIES.slice(), teams: DEFAULT_TEAMS.slice() };
+  var s = { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3], areas: DEFAULT_AREAS.slice(), teams: DEFAULT_TEAMS.slice(), states: DEFAULT_STATES.slice(), approvalChain: DEFAULT_CHAIN.slice(), lastIds: {} };
   if (!sh) return s;
+  var split = function (v) { return String(v).split(',').map(function (x) { return x.trim(); }).filter(Boolean); };
   sh.getDataRange().getValues().slice(1).forEach(function (r) {
     var k = String(r[0]);
     if (k.indexOf('Due soon') === 0 && Number(r[1])) s.dueSoonDays = Number(r[1]);
-    if (k === 'Categories' && r[1]) s.categories = String(r[1]).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
-    if (k === 'Teams' && r[1]) s.teams = String(r[1]).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (k.indexOf('Flag approvals') === 0 && Number(r[1])) s.approvalWaitDays = Number(r[1]);
+    if ((k === 'Areas' || k === 'Categories') && r[1]) s.areas = split(r[1]);
+    if (k === 'Teams' && r[1]) s.teams = split(r[1]);
+    if (k === 'States' && r[1]) s.states = split(r[1]);
+    if (k === 'Approval chain' && r[1]) s.approvalChain = split(r[1]);
+    if (k.indexOf('Last IDs') === 0 && r[1]) split(String(r[1])).forEach(function (x) { var m = x.match(/^([A-Z]-)\s*(\d+)$/); if (m) s.lastIds[m[1]] = Number(m[2]); });
+    if (k.indexOf('Escalate blockers') === 0 && r[1]) { var e = split(r[1]).map(Number).filter(function (n) { return n > 0; }); if (e.length) s.escalateDays = e; }
   });
   return s;
 }
-function computed_() {
-  var db = load_(); db.settings = settings_();
-  return GoalLogic.compute(db, today_());
-}
-function recalc_() {
-  var db = load_(); db.settings = settings_();
-  var c = GoalLogic.compute(db, today_());
-  var gById = {}, tById = {};
-  c.goals.forEach(function (g) { gById[g.id] = g; }); c.tasks.forEach(function (t) { tById[t.id] = t; });
-  db.goals.forEach(function (g) { AUTO.Goals.forEach(function (k) { g[k] = gById[g.id][k]; }); });
-  db.tasks.forEach(function (t) { AUTO.Tasks.forEach(function (k) { t[k] = tById[t.id][k]; }); });
-  save_(db);
+
+// The highest ID number ever given out, so a deleted record's ID is never given to a new one
+function saveLastIds_(ids) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings'); if (!sh || !ids) return;
+  var text = Object.keys(ids).sort().map(function (k) { return k + ids[k]; }).join(', ');
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) if (String(rows[i][0]).indexOf('Last IDs') === 0) { if (String(rows[i][1]) !== text) sh.getRange(i + 1, 2).setValue(text); return; }
+  sh.appendRow(['Last IDs (do not edit)', text]);
 }
 
 // ---------------------------------------------------------------- helpers
-function ensurePerson_(db, name, team, role) {
-  if (!name) return;
-  var p = db.people.filter(function (x) { return x.person === name; })[0];
-  if (p) return;
-  if (!team) fail_('"' + name + '" is new. Pick their team so they can be saved.');
-  db.people.push({ team: team, person: name, role: role || '', active: true });
-}
-function teamOf_(db, name) { var p = db.people.filter(function (x) { return x.person === name; })[0]; return p ? p.team : ''; }
-function nextId_(rows, prefix, width) {
-  var n = 0; rows.forEach(function (r) { var m = String(r.id).match(/(\d+)$/); if (m) n = Math.max(n, Number(m[1])); });
-  var s = String(n + 1); while (s.length < width) s = '0' + s; return prefix + s;
-}
-function find_(rows, id) { var r = rows.filter(function (x) { return x.id === id; })[0]; if (!r) fail_('Not found: ' + id); return r; }
-function req_(o, keys) { keys.forEach(function (k) { if (o[k] === undefined || o[k] === null || String(o[k]).trim() === '') fail_('Missing: ' + k); }); }
-function date_(s, label) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) fail_(label + ' must be a date'); }
-function fail_(msg) { throw new Error(msg); }
-function today_() { return Utilities.formatDate(new Date(), SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd'); }
+function tz_() { return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(); }
+function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
+function now_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'); }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 
 // ---------------------------------------------------------------- shared rules (same as the website)
-/* Goal Tracker rules. One file, used by the website (demo mode) and by the Apps Script service.
-   Input:  { goals:[...], tasks:[...], people:[...], settings:{dueSoonDays} }, today "YYYY-MM-DD"
-   Output: the same records with every "auto" field filled in. Dates are "YYYY-MM-DD" strings. */
+/* Goal Tracker rules. One file, used by the website and by the Apps Script service.
+   Input:  { goals, milestones, tasks, people, updates, settings }, today "YYYY-MM-DD"
+   Output: the same records with every worked-out field filled in. Dates are "YYYY-MM-DD" strings. */
 var GoalLogic = (function () {
   var DAY = 86400000;
+  var TASK_STATUSES = ['Not started', 'In progress', 'Delayed', 'Blocked', 'Done', 'Cancelled'];
+  var APPROVAL_STATUSES = ['Not started', 'Waiting', 'Approved', 'Sent back', 'Cancelled'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function nice(d) { var p = String(d).split('-'); return (+p[2]) + ' ' + MON[+p[1] - 1]; }
+  var GOAL_STATES = ['Active', 'Achieved', 'On hold', 'Dropped'];
+  var PRIORITIES = ['High', 'Medium', 'Low'];
+
   function toMs(d) { var p = String(d).split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
-  function diff(a, b) { return Math.round((toMs(a) - toMs(b)) / DAY); } // a - b in days
+  function diff(a, b) { return Math.round((toMs(a) - toMs(b)) / DAY); } // a - b, in days
+  function addDays(d, n) { return new Date(toMs(d) + n * DAY).toISOString().slice(0, 10); }
   function maxDate(list) { var m = ''; list.forEach(function (d) { if (d && d > m) m = d; }); return m; }
   function deadline(t) { return t.revisedDue || t.due; }
-  function isOpen(t) { return t.status !== 'Done'; }
+  function isDone(t) { return t.status === 'Done' || t.status === 'Approved'; }
+  function isClosed(t) { return isDone(t) || t.status === 'Cancelled'; } // nothing more will happen on it
+  function days(n) { return n + ' day' + (n === 1 ? '' : 's'); }
+  function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
+  function list(v) { return (Array.isArray(v) ? v : String(v || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean); }
 
-  function personLabel(name, people) {
-    if (!name) return '';
-    var p = (people || []).filter(function (x) { return x.person === name; })[0];
-    return p && p.team ? name + ' (' + p.team + ')' : name;
-  }
+  var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
+  var STATE_CODES = { 'Andhra Pradesh': 'AP', 'Haryana': 'HR', 'Uttar Pradesh': 'UP', 'Punjab': 'PB', 'Madhya Pradesh': 'MP', 'Rajasthan': 'RJ', 'Telangana': 'TG', 'Gujarat': 'GJ', 'Maharashtra': 'MH', 'Karnataka': 'KA', 'Head office': 'HO' };
+  function stateCode(s) { return STATE_CODES[s] || String(s || '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').toUpperCase().slice(0, 3); }
+  function yes(v) { return v === true || /^(yes|true|1)$/i.test(String(v || '').trim()); }
+  var HEALTH_RANK = { 'Off track': 0, 'At risk': 1, 'On track': 2 };
 
   function compute(data, today) {
-    var dueSoon = Number((data.settings || {}).dueSoonDays) || 7;
-    var people = data.people || [];
+    var st = data.settings || {};
+    var dueSoon = Number(st.dueSoonDays) || 7;
+    var approvalWait = Number(st.approvalWaitDays) || 3;
+    var escDays = list(st.escalateDays && st.escalateDays.length ? st.escalateDays : [1, 3]).map(Number);
+    var people = (data.people || []).map(copy);
+    var teamOf = {}; people.forEach(function (p) { teamOf[p.person] = p.team; });
+    var head = people.filter(function (p) { return p.team === 'Business Head' && p.active !== false; })[0];
+    var rawGoal = {}; (data.goals || []).forEach(function (g) { rawGoal[g.id] = g; });
+    function goalStatesOf(id) { return rawGoal[id] ? list(rawGoal[id].states) : []; }
     var byId = {};
     var tasks = (data.tasks || []).map(function (t) {
-      var c = {}; for (var k in t) c[k] = t[k];
-      c.dependsOn = (t.dependsOn || []).filter(Boolean);
-      c.supportingTeams = (t.supportingTeams || []).filter(Boolean);
+      var c = copy(t);
+      c.type = c.type === 'Approval' ? 'Approval' : 'Task';
+      c.dependsOn = list(t.dependsOn);
+      c.supportingTeams = list(t.supportingTeams);
+      c.states = list(t.states);
+      c.statesEff = c.states.length ? c.states : goalStatesOf(c.goal);
+      c.group = c.group || '';
+      c.milestone = c.milestone || '';
+      c.team = teamOf[c.owner] || c.team || '';
       byId[c.id] = c; return c;
     });
 
-    // --- per task
+    // ---- tasks
     tasks.forEach(function (t) {
-      var dl = deadline(t);
+      var dl = deadline(t), open = !isClosed(t);
+      t.done = !open; t.cancelled = t.status === 'Cancelled';
       t.currentDeadline = dl;
-      t.ownerLabel = t.owner ? t.owner + (t.team ? ' (' + t.team + ')' : '') : t.team;
-      // Delayed by: always against the ORIGINAL due date
-      if (t.status === 'Done') t.delayedBy = (t.doneOn && t.due && diff(t.doneOn, t.due) > 0) ? diff(t.doneOn, t.due) : 0;
+      if (!open) t.delayedBy = (t.doneOn && t.due && diff(t.doneOn, t.due) > 0) ? diff(t.doneOn, t.due) : 0;
       else t.delayedBy = (t.due && diff(today, t.due) > 0) ? diff(today, t.due) : 0;
-      // Pending: against the CURRENT deadline
-      t.overdueBy = (isOpen(t) && dl && diff(today, dl) > 0) ? diff(today, dl) : 0;
+      t.overdueBy = (open && dl && diff(today, dl) > 0) ? diff(today, dl) : 0;
       t.daysLeft = dl ? diff(dl, today) : null;
-      if (!isOpen(t)) t.pending = '';
-      else if (t.overdueBy > 0) t.pending = 'Overdue';
-      else if (dl && diff(dl, today) <= dueSoon) t.pending = 'Due soon';
-      else t.pending = '';
-      // Waiting on: unfinished tasks this one depends on
-      var w = [];
-      if (isOpen(t)) t.dependsOn.forEach(function (id) {
-        var d = byId[id];
-        if (d && isOpen(d)) { var lab = d.team + (d.owner ? ' (' + d.owner + ')' : ''); if (w.indexOf(lab) < 0) w.push(lab); }
-      });
-      t.waitingOn = w;
-      // How late, in words
-      if (!isOpen(t)) t.lateText = t.delayedBy > 0 ? 'Done ' + t.delayedBy + ' day' + (t.delayedBy === 1 ? '' : 's') + ' late' : '';
-      else if (t.overdueBy > 0) t.lateText = 'Overdue by ' + t.overdueBy + ' day' + (t.overdueBy === 1 ? '' : 's');
-      else if (t.delayedBy > 0) t.lateText = 'Delayed by ' + t.delayedBy + ' day' + (t.delayedBy === 1 ? '' : 's');
-      else if (t.status === 'Blocked') t.lateText = 'Blocked';
-      else t.lateText = '';
+      t.statusDays = t.statusSince ? Math.max(0, diff(today, t.statusSince)) : null;
+      t.pending = !open ? '' : t.overdueBy > 0 ? 'Overdue' : (dl && t.daysLeft <= dueSoon) ? 'Due soon' : '';
+      t.waitingOn = open ? t.dependsOn.filter(function (id) { return !byId[id] || !isClosed(byId[id]); }) : []; // an id we cannot see is confidential work, still open
       t.dependents = [];
+      // Blockers: escalate to the goal owner, then to the Business Head
+      t.escalatedTo = ''; t.escalationLevel = 0; t.clearOverdueBy = 0;
+      if (t.status === 'Blocked') {
+        var owner = rawGoal[t.goal] ? rawGoal[t.goal].owner : '', bh = head ? head.person : '';
+        if (owner === t.owner) owner = ''; if (bh === t.owner) bh = '';
+        var d = t.statusDays === null ? -1 : t.statusDays;
+        if (d >= (escDays[1] || 3) && (bh || owner)) { t.escalatedTo = bh || owner; t.escalationLevel = bh ? 2 : 1; }
+        else if (d >= (escDays[0] || 1) && (owner || bh)) { t.escalatedTo = owner || bh; t.escalationLevel = owner ? 1 : 2; }
+        if (t.clearDate && diff(today, t.clearDate) > 0) t.clearOverdueBy = diff(today, t.clearDate);
+      }
     });
     tasks.forEach(function (t) { t.dependsOn.forEach(function (id) { if (byId[id]) byId[id].dependents.push(t.id); }); });
+    tasks.forEach(function (t) {
+      // everything downstream that is still open
+      var seen = {}, stack = t.dependents.slice();
+      while (stack.length) { var id = stack.pop(); if (seen[id]) continue; seen[id] = 1; if (byId[id]) stack = stack.concat(byId[id].dependents); }
+      t.unblocks = Object.keys(seen).filter(function (id) { return byId[id] && !isClosed(byId[id]); }).length;
+      t.attention = attention(t, approvalWait);
+      t.lateText = lateText(t);
+    });
 
-    // --- per goal
+    // ---- milestones
+    var milestones = (data.milestones || []).map(function (m) {
+      var c = copy(m);
+      c.states = list(m.states);
+      c.statesEff = c.states.length ? c.states : goalStatesOf(c.goal);
+      var mt = tasks.filter(function (t) { return t.milestone === m.id && !t.cancelled; });
+      var open = mt.filter(function (t) { return !t.done; });
+      c.total = mt.length; c.doneCount = mt.length - open.length;
+      c.progress = c.total ? c.doneCount + ' of ' + c.total + ' done' : 'No tasks yet';
+      c.forecast = open.length ? maxDate(open.map(deadline)) : (maxDate(mt.map(function (t) { return t.doneOn || deadline(t); })) || m.due);
+      c.done = mt.length > 0 && !open.length;
+      c.late = !c.done && !!m.due && (c.forecast > m.due || diff(today, m.due) > 0);
+      c.atRisk = !c.done && !c.late && open.some(function (t) { return !!t.lateText; });
+      c.health = c.done ? 'Done' : c.late ? 'Late' : c.atRisk ? 'At risk' : 'On track';
+      c.daysLeft = m.due ? diff(m.due, today) : null;
+      return c;
+    });
+
+    // How one goal (or one state of it) stands against a target date
+    function stats(gt, gm, target, active) {
+      gt = gt.filter(function (t) { return !t.cancelled; });
+      var o = {}, open = gt.filter(function (t) { return !t.done; });
+      o.total = gt.length; o.doneCount = gt.length - open.length;
+      o.pct = gt.length ? Math.round(o.doneCount / gt.length * 100) : 0;
+      o.progress = o.doneCount + ' of ' + o.total + ' tasks done';
+      o.milestonesTotal = gm.length; o.milestonesDone = gm.filter(function (m) { return m.done; }).length;
+      o.target = target || '';
+      o.daysLeft = target ? diff(target, today) : null;
+      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) { return m.forecast; });
+      o.plannedFinish = (open.length || openMs.length) ? maxDate(open.map(deadline).concat(openMs)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
+      o.daysToSpare = (target && o.plannedFinish) ? diff(target, o.plannedFinish) : null;
+      // Holding things up: the open task in the worst trouble. Blocked and sent back count most.
+      var pastTarget = function (t) { return !!target && deadline(t) > target; };
+      var offPlan = o.daysToSpare !== null && o.daysToSpare < 0;
+      var ranked = open.map(function (t) {
+        var late = Math.max(t.overdueBy, t.delayedBy);
+        var stuck = t.status === 'Blocked' || t.status === 'Sent back';
+        // a task re-planned to a new date it is still within is not holding anything up, unless the goal is now late because of it
+        return { t: t, score: late + (stuck ? 1000 : 0) + (t.critical ? 0.5 : 0) + t.unblocks / 100, hit: t.overdueBy > 0 || stuck || pastTarget(t) || (offPlan && t.delayedBy > 0) };
+      }).filter(function (x) { return x.hit; }).sort(function (a, b) { return b.score - a.score; });
+      var hold = ranked.length ? ranked[0].t : null;
+      o.holdupId = hold ? hold.id : ''; o.holdup = hold ? hold.title : ''; o.holdupWhy = hold ? hold.lateText : ''; o.holdupWaiting = hold ? hold.unblocks : 0;
+      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back'; }) || gm.some(function (m) { return m.late; });
+      if (!active) o.health = '';
+      else if (o.daysToSpare !== null && o.daysToSpare < 0) o.health = 'Off track';
+      else if (target && diff(today, target) > 0 && (open.length || openMs.length || !gt.length)) o.health = 'Off track';
+      else if (trouble) o.health = 'At risk';
+      else o.health = 'On track';
+      // Next step: the earliest open deadline, critical path first on a tie
+      var next = open.slice().sort(function (a, b) { return deadline(a) < deadline(b) ? -1 : deadline(a) > deadline(b) ? 1 : (a.critical ? 0 : 1) - (b.critical ? 0 : 1); })[0];
+      o.nextTaskId = next ? next.id : '';
+      var nm = gm.filter(function (m) { return !m.done; }).sort(function (a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; })[0];
+      o.nextMilestoneId = nm ? nm.id : '';
+      return o;
+    }
+
+    // ---- goals
+    var gsRows = data.goalStates || [];
     var goals = (data.goals || []).map(function (g) {
-      var c = {}; for (var k in g) c[k] = g[k];
+      var c = copy(g);
+      c.priority = c.priority || 'Medium';
+      c.confidential = yes(g.confidential);
+      c.states = list(g.states);
+      c.ownerTeam = teamOf[g.owner] || '';
+      c.stateTargets = {};
+      c.states.forEach(function (s) {
+        var row = gsRows.filter(function (r) { return r.goal === g.id && r.state === s; })[0];
+        c.stateTargets[s] = (row && row.target) || g.target || '';
+      });
+      if (c.states.length) c.target = maxDate(c.states.map(function (s) { return c.stateTargets[s]; })) || g.target;
       var gt = tasks.filter(function (t) { return t.goal === g.id; });
-      var open = gt.filter(isOpen);
-      c.ownerLabel = personLabel(g.owner, people);
-      c.total = gt.length;
-      c.done = gt.length - open.length;
-      c.progress = c.done + ' of ' + c.total + ' tasks done';
-      c.daysLeft = g.target ? diff(g.target, today) : null;
-      c.plannedFinish = open.length ? maxDate(open.map(deadline)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
-      c.daysToSpare = (g.target && c.plannedFinish) ? diff(g.target, c.plannedFinish) : null;
-      c.start = gt.length ? gt.map(function (t) { return t.start || t.due; }).filter(Boolean).sort()[0] : null;
+      var gm = milestones.filter(function (m) { return m.goal === g.id; });
+      c.start = gt.map(function (t) { return t.start || t.due; }).filter(Boolean).sort()[0] || '';
 
       // Critical path: from the last-finishing task, walk back along the latest-finishing dependency
       var crit = [];
       if (gt.length) {
-        var endT = gt.slice().sort(function (a, b) {
-          var x = deadline(a), y = deadline(b);
-          if (x !== y) return x < y ? 1 : -1;
-          return (b.milestone ? 1 : 0) - (a.milestone ? 1 : 0);
-        })[0];
-        var cur = endT, guard = 0;
-        while (cur && guard++ < 200) {
+        var cur = gt.slice().sort(function (a, b) { return deadline(a) < deadline(b) ? 1 : deadline(a) > deadline(b) ? -1 : 0; })[0], guard = 0;
+        while (cur && guard++ < 500) {
           crit.unshift(cur.id);
           var deps = cur.dependsOn.map(function (id) { return byId[id]; }).filter(function (d) { return d && d.goal === g.id && crit.indexOf(d.id) < 0; });
           if (!deps.length) break;
-          deps.sort(function (a, b) { var x = a.status === 'Done' ? (a.doneOn || deadline(a)) : deadline(a), y = b.status === 'Done' ? (b.doneOn || deadline(b)) : deadline(b); return x < y ? 1 : x > y ? -1 : 0; });
+          deps.sort(function (a, b) { var x = a.done ? (a.doneOn || deadline(a)) : deadline(a), y = b.done ? (b.doneOn || deadline(b)) : deadline(b); return x < y ? 1 : x > y ? -1 : 0; });
           cur = deps[0];
         }
       }
       gt.forEach(function (t) { t.critical = crit.indexOf(t.id) >= 0; });
       c.criticalPath = crit;
 
-      // Biggest holdup: the open task that is latest, worst first; Blocked counts as serious
-      var ranked = open.map(function (t) {
-        var late = Math.max(t.overdueBy, t.delayedBy);
-        return { t: t, score: late + (t.status === 'Blocked' ? 1000 : 0) + (t.critical ? 0.5 : 0) };
-      }).filter(function (x) { return x.score >= 1 || x.t.status === 'Blocked'; })
-        .sort(function (a, b) { return b.score - a.score; });
-      var hold = ranked.length ? ranked[0].t : null;
-      c.holdupId = hold ? hold.id : '';
-      if (hold) {
-        // everything downstream that is still open
-        var seen = {}, stack = hold.dependents.slice();
-        while (stack.length) { var id = stack.pop(); if (seen[id]) continue; seen[id] = 1; var d = byId[id]; if (d) stack = stack.concat(d.dependents); }
-        c.holdupWaiting = Object.keys(seen).filter(function (id) { return byId[id] && isOpen(byId[id]); }).length;
-        c.holdup = hold.title + ', ' + hold.lateText.charAt(0).toLowerCase() + hold.lateText.slice(1);
-      } else { c.holdupWaiting = 0; c.holdup = ''; }
-
-      // Health
-      var anyTrouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Delayed' || t.status === 'Blocked' || t.delayedBy > 0; });
-      if (g.state === 'Achieved') c.health = 'Achieved';
-      else if (c.daysToSpare !== null && c.daysToSpare < 0) c.health = 'Late';
-      else if (g.target && diff(today, g.target) > 0 && open.length) c.health = 'Late';
-      else if (anyTrouble) c.health = 'At risk';
-      else c.health = 'On track';
-
-      // Where are we: first unfinished step on the critical path
-      var idx = -1;
-      for (var i = 0; i < crit.length; i++) if (isOpen(byId[crit[i]])) { idx = i; break; }
-      c.stepIndex = idx < 0 ? crit.length : idx + 1;
-      c.stepCount = crit.length;
-      var ms = open.filter(function (t) { return t.milestone; }).sort(function (a, b) { return deadline(a) < deadline(b) ? -1 : 1; });
-      c.nextMilestone = ms.length ? { id: ms[0].id, title: ms[0].title, due: deadline(ms[0]) } : null;
+      var active = !g.state || g.state === 'Active';
+      var all = stats(gt, gm, c.target, active);
+      for (var k in all) c[k] = all[k];
+      // each state against its own date; the goal is as bad as its worst state
+      c.byState = {};
+      c.states.forEach(function (s) {
+        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active);
+        o.state = s; c.byState[s] = o;
+        if (active && HEALTH_RANK[o.health] < HEALTH_RANK[c.health]) c.health = o.health;
+      });
+      if (!active) c.health = g.state;
       return c;
     });
 
-    var order = { 'Late': 0, 'At risk': 1, 'On track': 2, 'Achieved': 3 };
+    var order = { 'Off track': 0, 'At risk': 1, 'On track': 2 };
     goals.sort(function (a, b) {
       var sa = a.state === 'Active' ? 0 : 1, sb = b.state === 'Active' ? 0 : 1;
       if (sa !== sb) return sa - sb;
-      return (a.target || '9') < (b.target || '9') ? -1 : (a.target || '9') > (b.target || '9') ? 1 : order[a.health] - order[b.health];
+      if ((a.target || '9') !== (b.target || '9')) return (a.target || '9') < (b.target || '9') ? -1 : 1;
+      return (order[a.health] || 9) - (order[b.health] || 9);
     });
-    return { goals: goals, tasks: tasks, people: people, settings: data.settings || {}, today: today };
+    var updates = (data.updates || []).map(copy).sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : (a.id < b.id ? 1 : -1); });
+    return { goals: goals, milestones: milestones, tasks: tasks, people: people, updates: updates, settings: st, today: today };
   }
 
-  return { compute: compute, diff: diff, deadline: deadline };
+  // Why a task needs attention, as a short badge, a reason and a rank (lower = more urgent). Null when fine.
+  function attention(t, approvalWait) {
+    if (t.done) return null;
+    if (t.status === 'Blocked') {
+      var extra = [t.clearOverdueBy ? 'should have cleared ' + days(t.clearOverdueBy) + ' ago' : '', t.escalatedTo ? 'escalated to ' + t.escalatedTo : ''].filter(Boolean).join(', ');
+      return { rank: 0, badge: 'Blocked', tone: 'red', why: (t.delayReason || 'Blocked') + (extra ? ' · ' + extra.charAt(0).toUpperCase() + extra.slice(1) : '') };
+    }
+    if (t.status === 'Sent back') return { rank: 0, badge: 'Sent back', tone: 'red', why: t.delayReason || 'Approval sent back' };
+    var waiting = t.type === 'Approval' && t.status === 'Waiting' && t.statusDays !== null ? 'Waiting on ' + (t.owner || 'the approver') + ' for ' + days(t.statusDays) : '';
+    if (t.overdueBy > 0) return { rank: 1, badge: days(t.overdueBy) + ' late', tone: 'amber', why: waiting ? waiting + ', ' + days(t.overdueBy) + ' past due' : 'Overdue by ' + days(t.overdueBy) };
+    if (t.status === 'Delayed') return { rank: 2, badge: 'Delayed', tone: 'amber', why: (t.delayedBy > 0 ? 'Delayed by ' + days(t.delayedBy) : t.revisedDue ? 'Moved to ' + nice(t.revisedDue) + ' (+' + days(diff(t.revisedDue, t.due)) + ')' : 'Delayed') + (t.delayReason ? ': ' + t.delayReason : '') };
+    if (waiting && t.statusDays > approvalWait) return { rank: 3, badge: 'Waiting ' + days(t.statusDays), tone: 'violet', why: waiting };
+    if (t.pending === 'Due soon') return { rank: 4, badge: t.daysLeft === 0 ? 'Due today' : t.daysLeft === 1 ? 'Due tomorrow' : 'Due in ' + days(t.daysLeft), tone: 'blue', why: '' };
+    return null;
+  }
+  function lateText(t) {
+    if (t.done) return t.delayedBy > 0 ? 'Finished ' + days(t.delayedBy) + ' late' : '';
+    if (t.status === 'Blocked') return 'Blocked' + (t.statusDays ? ' for ' + days(t.statusDays) : '');
+    if (t.status === 'Sent back') return 'Sent back' + (t.statusDays ? ' ' + days(t.statusDays) + ' ago' : '');
+    if (t.overdueBy > 0) return days(t.overdueBy) + ' overdue';
+    if (t.revisedDue && t.due && t.revisedDue > t.due) return 'Re-planned +' + days(diff(t.revisedDue, t.due));
+    if (t.delayedBy > 0) return 'Delayed by ' + days(t.delayedBy);
+    return '';
+  }
+
+  return { compute: compute, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
+    TASK_STATUSES: TASK_STATUSES, APPROVAL_STATUSES: APPROVAL_STATUSES, GOAL_STATES: GOAL_STATES, PRIORITIES: PRIORITIES };
+})();
+
+
+// ---------------------------------------------------------------- shared changes (same as the website)
+/* Goal Tracker changes. One file, used by the Apps Script service (to change the Sheet) and by the website
+   (to show a change at once, and to run the demo). Every action takes the stored records and changes them in place.
+   db:  { goals, milestones, tasks, people, updates, settings }
+   ctx: { today: "YYYY-MM-DD", now: "YYYY-MM-DD HH:mm", who: "name of the person saving" } */
+var GoalActions = (function () {
+  var L = (typeof GoalLogic !== 'undefined') ? GoalLogic : require('./logic.js');
+
+  function fail(msg) { var e = new Error(msg); e.userFacing = true; throw e; }
+  function str(v) { return v === undefined || v === null ? '' : String(v).trim(); }
+  function need(v, msg) { if (!str(v)) fail(msg); return str(v); }
+  function isDate(s) {
+    var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return false;
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+  }
+  function date(v, label, required) {
+    var s = str(v);
+    if (!s) { if (required) fail('Pick a ' + label.toLowerCase() + '.'); return ''; }
+    if (!isDate(s)) fail(label + ' should be a date.');
+    return s;
+  }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function nice(d) { if (!isDate(d)) return d; var p = d.split('-'); return (+p[2]) + ' ' + MON[+p[1] - 1] + ' ' + p[0]; }
+  // IDs are never reused: the highest number ever given out is kept in Settings ("Last IDs"),
+  // so a deleted task's number (and its history) can't pass to a new one.
+  function nextId(db, rows, prefix, width, field) {
+    db.settings = db.settings || {};
+    var last = db.settings.lastIds = db.settings.lastIds || {};
+    var n = Number(last[prefix]) || 0;
+    rows.forEach(function (r) { var m = String(r[field || 'id'] || '').match(/(\d+)$/); if (m) n = Math.max(n, Number(m[1])); });
+    last[prefix] = n + 1;
+    var s = String(n + 1); while (s.length < width) s = '0' + s; return prefix + s;
+  }
+  // A file link (Google Sheet, Excel on OneDrive or SharePoint, any web address). Blank clears it.
+  function link(v) {
+    var s = str(v); if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) { if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(s)) s = 'https://' + s; else fail('The file link should be a web address, like https://docs.google.com/spreadsheets/... Copy it from the address bar or the Share button.'); }
+    if (/\s/.test(s) || s.length > 2000) fail('That file link doesn\'t look right. Copy it again from the Share button.');
+    return s;
+  }
+  function find(rows, id, what) { var r = rows.filter(function (x) { return x.id === id; })[0]; if (!r) fail('That ' + what + ' no longer exists. Refresh to see the latest.'); return r; }
+  function same(a, b) { return str(a).toLowerCase().replace(/\s+/g, ' ') === str(b).toLowerCase().replace(/\s+/g, ' '); }
+  function who(db, name) { return db.people.filter(function (x) { return same(x.person, name); })[0]; }
+  function teamOf(db, name) { var p = who(db, name); return p ? p.team : ''; }
+  function canon(db, name) { var p = who(db, name); return p ? p.person : str(name); }
+  function headOf(db, state) { return db.people.filter(function (x) { return x.state === state && x.active !== false; })[0]; }
+  // Returns the team; names are matched ignoring case, so "ravi" is the same person as "Ravi".
+  function person(db, name, team) {
+    name = str(name); if (!name) return '';
+    if (who(db, name)) return who(db, name).team;
+    if (!str(team)) fail(name + ' is new here. Pick their team so we can save them for next time.');
+    db.people.push({ team: str(team), person: name, role: '', active: true });
+    return str(team);
+  }
+  function log(db, ctx, goal, item, text) {
+    db.updates = db.updates || [];
+    db.updates.push({ id: nextId(db, db.updates, 'U-', 5), at: ctx.now || ctx.today, who: ctx.who || '', goal: goal || '', item: item || '', text: text });
+  }
+  function settingsList(db, key, dflt) { var v = db.settings && db.settings[key]; v = L.list(v); return v.length ? v : dflt; }
+  function allStates(db) { return settingsList(db, 'states', L.DEFAULT_STATES); }
+  function chainSteps(db) { return settingsList(db, 'approvalChain', ['Head office', 'Business Head', 'Finance']); }
+  // States for a milestone or task: must be some of the goal's states. Empty means all of the goal's states.
+  function itemStates(db, goalId, v) {
+    var g = find(db.goals, goalId, 'goal'), gs = L.list(g.states), s = L.list(v);
+    if (!gs.length) return [];
+    s.forEach(function (x) { if (gs.indexOf(x) < 0) fail(x + ' is not one of this goal\'s states. Add it to the goal first.'); });
+    return s.length === gs.length ? [] : s;
+  }
+  function groupId(db) { return nextId(db, db.tasks, 'R-', 3, 'group'); }
+  function areas(db) { return (db.settings && db.settings.areas && db.settings.areas.length) ? db.settings.areas : ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing']; }
+
+  // A goal's states change. Work already planned keeps the states it was planned for:
+  // - added states: milestones and tasks that covered "all states" are pinned to the old list, so nothing spreads silently;
+  // - removed states: they come off each milestone and task; a task left with no state is deleted if it never started,
+  //   otherwise set to Cancelled (kept on record); a milestone left with no state is removed (its tasks are kept).
+  function changeGoalStates(db, g, was, now, ctx) {
+    if (!was.length) return;
+    var added = now.filter(function (x) { return was.indexOf(x) < 0; }), gone = was.filter(function (x) { return now.indexOf(x) < 0; });
+    if (!added.length && !gone.length) return;
+    if (!now.length) { db.milestones.concat(db.tasks).forEach(function (r) { if (r.goal === g.id) r.states = []; }); return; }
+    var kept = was.filter(function (x) { return now.indexOf(x) >= 0; });
+    var dropT = [], dropM = [];
+    db.milestones.concat(db.tasks).forEach(function (r) {
+      if (r.goal !== g.id) return;
+      var l = L.list(r.states), isTask = db.tasks.indexOf(r) >= 0;
+      if (!l.length) { if (added.length) r.states = kept.slice(); return; }
+      var left = l.filter(function (x) { return gone.indexOf(x) < 0; });
+      if (left.length === l.length) return;
+      if (left.length) { r.states = left; return; }
+      if (!isTask) dropM.push(r);
+      else if (r.status === 'Not started' || (r.type === 'Approval' && r.status === 'Waiting')) dropT.push(r);
+      else if (!L.isClosed(r)) { r.status = 'Cancelled'; r.statusSince = ctx.today; r.delayReason = 'State removed from the goal'; r.blockerType = ''; r.clearBy = ''; r.clearDate = ''; r.lastUpdated = ctx.today; }
+    });
+    dropM.forEach(function (m) {
+      db.tasks.forEach(function (t) { if (t.milestone === m.id) t.milestone = ''; });
+      db.milestones = db.milestones.filter(function (x) { return x !== m; });
+    });
+    var hit = [];
+    dropT.forEach(function (t) { hit = hit.concat(dropTask(db, t)); });
+    settleChains(db, ctx, hit.filter(function (x) { return db.tasks.indexOf(x) >= 0; }));
+    log(db, ctx, g.id, g.id, (gone.length ? 'Removed ' + gone.join(', ') + ' from the goal' : 'Added ' + added.join(', ') + ' to the goal') +
+      (gone.length && added.length ? ', added ' + added.join(', ') : '') +
+      (dropT.length ? '. Deleted ' + dropT.length + ' unstarted task(s) for ' + gone.join(', ') : ''));
+  }
+  // Take a task out and every link to it
+  function dropTask(db, t) {
+    var hit = [];
+    db.tasks = db.tasks.filter(function (x) { return x !== t; });
+    db.tasks.forEach(function (x) { var l = L.list(x.dependsOn); if (l.indexOf(t.id) >= 0) { hit.push(x); x.dependsOn = l.filter(function (id) { return id !== t.id; }); } });
+    return hit;
+  }
+  function dependents(db, t) { return db.tasks.filter(function (x) { return L.list(x.dependsOn).indexOf(t.id) >= 0; }); }
+  // After a task is deleted or reopened, approvals follow what they wait on:
+  // every step whose earlier steps are all closed is Waiting; any later step goes back to Not started.
+  function settleChains(db, ctx, list) {
+    list.forEach(function (x) {
+      if (x.type !== 'Approval' || (x.status !== 'Not started' && x.status !== 'Waiting')) return;
+      var deps = L.list(x.dependsOn).map(function (id) { return db.tasks.filter(function (y) { return y.id === id; })[0]; }).filter(Boolean);
+      var ready = deps.every(L.isClosed);
+      var want = ready ? 'Waiting' : 'Not started';
+      if (x.status === want) return;
+      x.status = want; x.statusSince = ctx.today; x.lastUpdated = ctx.today;
+      if (want === 'Waiting') log(db, ctx, x.goal, x.id, '"' + x.title + '" is now waiting on ' + (x.owner || 'the approver'));
+    });
+  }
+  function goalFields(db, g, d, ctx) {
+    if (d.title !== undefined) g.title = need(d.title, 'Give the goal a name, for example "Start Madhya Pradesh operations".');
+    if (d.doneMeans !== undefined) g.doneMeans = str(d.doneMeans);
+    if (d.link !== undefined) g.link = link(d.link);
+    if (d.target !== undefined) g.target = date(d.target, 'Target date');
+    if (d.confidential !== undefined) g.confidential = L.yes(d.confidential);
+    if (d.states !== undefined) {
+      var ok = allStates(db), ss = L.list(d.states);
+      ss.forEach(function (x) { if (ok.indexOf(x) < 0) fail(x + ' is not on the list of states. Add it in Settings first.'); });
+      var was = L.list(g.states);
+      if (g.id) changeGoalStates(db, g, was, ss, ctx);
+      g.states = ss;
+    }
+    if (d.states !== undefined || d.stateTargets !== undefined) {
+      db.goalStates = db.goalStates || [];
+      var tg = d.stateTargets || {}, mine = db.goalStates.filter(function (r) { return r.goal === g.id; }), keep = [];
+      L.list(g.states).forEach(function (s) {
+        var row = mine.filter(function (r) { return r.state === s; })[0];
+        var dt = tg[s] !== undefined && str(tg[s]) ? date(tg[s], s + ' target date') : (row && row.target) || g.target;
+        if (!dt) fail('Pick a target date for ' + s + '.');
+        keep.push({ goal: g.id, state: s, target: dt });
+      });
+      db.goalStates = db.goalStates.filter(function (r) { return r.goal !== g.id; }).concat(keep);
+      if (keep.length) g.target = keep.map(function (r) { return r.target; }).sort().pop();
+    }
+    if (!g.target) fail('Pick a target date.');
+    if (d.owner !== undefined) { g.owner = canon(db, need(d.owner, 'Every goal needs an owner.')); person(db, g.owner, d.ownerTeam); }
+    if (d.area !== undefined) { g.area = str(d.area); if (g.area && areas(db).indexOf(g.area) < 0) fail('Area should be one of: ' + areas(db).join(', ') + '.'); }
+    if (d.priority !== undefined) { g.priority = str(d.priority) || 'Medium'; if (L.PRIORITIES.indexOf(g.priority) < 0) fail('Priority should be High, Medium or Low.'); }
+    if (d.state !== undefined) { g.state = str(d.state) || 'Active'; if (L.GOAL_STATES.indexOf(g.state) < 0) fail('State should be one of: ' + L.GOAL_STATES.join(', ') + '.'); }
+  }
+  function milestone(db, ctx, d) {
+    var m = { id: nextId(db, db.milestones, 'M-', 3), goal: d.goal, title: need(d.title, 'Give the milestone a name, for example "Equipment sourced".'), due: date(d.due, 'Milestone date', true), states: itemStates(db, d.goal, d.states), link: link(d.link), lastUpdated: ctx.today };
+    db.milestones.push(m); return m;
+  }
+  var TO_APPROVAL = { 'Not started': 'Not started', 'In progress': 'Waiting', 'Delayed': 'Waiting', 'Blocked': 'Waiting', 'Done': 'Approved', 'Cancelled': 'Cancelled' };
+  var TO_TASK = { 'Not started': 'Not started', 'Waiting': 'In progress', 'Sent back': 'In progress', 'Approved': 'Done', 'Cancelled': 'Cancelled' };
+  // Someone else changed a field after this person opened the form: say who, instead of overwriting their change.
+  function shown(v) { return Array.isArray(v) ? v.join(', ') : str(v); }
+  function checkStale(db, r, d) {
+    var was = d._was; if (!was || typeof was !== 'object') return;
+    for (var k in was) {
+      if (d[k] === undefined || r[k] === undefined) continue;
+      if (shown(r[k]) === shown(was[k]) || shown(r[k]) === shown(d[k])) continue;
+      var last = (db.updates || []).filter(function (u) { return u.item === r.id; }).pop();
+      fail((last && last.who ? last.who : 'Someone') + ' changed this' + (last ? ' on ' + nice(String(last.at).slice(0, 10)) : '') + ' while you were editing (' + k.replace(/([A-Z])/g, ' $1').toLowerCase() + ' is now "' + shown(r[k]) + '"). Refresh to see their change, then make yours again.');
+    }
+  }
+  function taskFields(db, t, d) {
+    if (d.title !== undefined) t.title = need(d.title, 'Give the task a name so people know what it is.');
+    if (d.type !== undefined) {
+      var ty = d.type === 'Approval' ? 'Approval' : 'Task';
+      if (t.type && ty !== t.type) t.status = (ty === 'Approval' ? TO_APPROVAL : TO_TASK)[t.status] || 'Not started';
+      t.type = ty;
+    }
+    if (d.owner !== undefined) { t.owner = canon(db, need(d.owner, t.type === 'Approval' ? 'Who needs to approve this?' : 'Every task needs an owner.')); t.team = person(db, t.owner, d.ownerTeam); }
+    if (d.milestone !== undefined) { t.milestone = str(d.milestone); if (t.milestone) { var m = find(db.milestones, t.milestone, 'milestone'); if (m.goal !== t.goal) fail('That milestone belongs to another goal.'); } }
+    if (d.states !== undefined) t.states = itemStates(db, t.goal, d.states);
+    if (d.supportingTeams !== undefined) t.supportingTeams = L.list(d.supportingTeams);
+    if (d.dependsOn !== undefined) {
+      // "hidden" stands for tasks in confidential goals the person could not see: keep those links as they are
+      var asked = L.list(d.dependsOn);
+      if (asked.indexOf('hidden') >= 0) {
+        var conf = {}; db.goals.forEach(function (g) { if (L.yes(g.confidential)) conf[g.id] = 1; });
+        var kept = L.list(t.dependsOn).filter(function (id) { var x = db.tasks.filter(function (k) { return k.id === id; })[0]; return x && conf[x.goal]; });
+        asked = asked.filter(function (id) { return id !== 'hidden'; }).concat(kept.filter(function (id) { return asked.indexOf(id) < 0; }));
+      }
+      t.dependsOn = asked.filter(function (id) { return id !== t.id; });
+      t.dependsOn.forEach(function (id) { find(db.tasks, id, 'task'); });
+      // refuse loops: nothing this task depends on may depend on it
+      var seen = {}, stack = t.dependsOn.slice();
+      while (stack.length) { var id = stack.pop(); if (id === t.id) fail('That would make the tasks wait on each other in a loop. Pick a different task.'); if (seen[id]) continue; seen[id] = 1; var x = db.tasks.filter(function (k) { return k.id === id; })[0]; if (x) stack = stack.concat(L.list(x.dependsOn)); }
+    }
+    if (d.start !== undefined) t.start = date(d.start, 'Start date');
+    if (d.due !== undefined) t.due = date(d.due, 'Due date', true);
+    if (d.remarks !== undefined) t.remarks = str(d.remarks);
+    if (d.link !== undefined) t.link = link(d.link);
+    if (t.start && t.due && t.start > t.due) fail('The start date is after the due date.');
+  }
+
+  var A = {
+    checkPasscode: function () { return 'ok'; },
+
+    // A goal, optionally with its milestones and first tasks, in one go (the "Create goal" steps).
+    addGoal: function (db, d, ctx) {
+      var g = { id: nextId(db, db.goals, 'G-', 2), title: '', doneMeans: '', link: '', target: '', owner: '', area: '', priority: 'Medium', state: 'Active', confidential: false, states: [], lastUpdated: ctx.today };
+      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, link: d.link || '', target: d.target || '', owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium',
+        confidential: !!d.confidential, states: d.states || [], stateTargets: d.stateTargets || {} }, ctx);
+      db.goals.push(g);
+      var ms = (d.milestones || []).filter(function (m) { return str(m.title); }).map(function (m) { return milestone(db, ctx, { goal: g.id, title: m.title, due: m.due || g.target, states: m.states || [] }); });
+      (d.tasks || []).filter(function (t) { return str(t.title); }).forEach(function (t) {
+        var m = ms[Number(t.milestoneIndex)];
+        A.addTask(db, { goal: g.id, milestone: m ? m.id : '', title: t.title, owner: t.owner, ownerTeam: t.ownerTeam, due: t.due, type: t.type, states: t.states || [], repeat: t.repeat, perState: t.perState }, ctx, true);
+      });
+      log(db, ctx, g.id, g.id, 'Created the goal');
+      return g.id;
+    },
+    updateGoal: function (db, d, ctx) {
+      var g = find(db.goals, d.id, 'goal'), was = g.state, wasTarget = g.target, wasConf = L.yes(g.confidential);
+      checkStale(db, g, d);
+      goalFields(db, g, d, ctx);
+      g.lastUpdated = ctx.today;
+      log(db, ctx, g.id, g.id, was !== g.state ? 'Marked the goal ' + g.state.toLowerCase() : wasTarget !== g.target ? 'Moved the target date to ' + nice(g.target) : d.confidential !== undefined && L.yes(d.confidential) !== wasConf ? (g.confidential ? 'Made the goal confidential' : 'Made the goal visible to everyone') : 'Edited the goal');
+      return g.id;
+    },
+    removeGoal: function (db, d, ctx) {
+      var g = find(db.goals, d.id, 'goal');
+      if (db.tasks.some(function (t) { return t.goal === g.id && t.status !== 'Not started' && !(t.type === 'Approval' && t.status === 'Waiting'); }))
+        fail('Work on this goal has already started, so it cannot be deleted. Mark it as Dropped instead to keep the record.');
+      var hit = [];
+      db.tasks.filter(function (t) { return t.goal === g.id; }).forEach(function (t) { hit = hit.concat(dropTask(db, t)); });
+      db.milestones = db.milestones.filter(function (m) { return m.goal !== g.id; });
+      db.goals = db.goals.filter(function (x) { return x.id !== g.id; });
+      db.goalStates = (db.goalStates || []).filter(function (r) { return r.goal !== g.id; });
+      db.updates = (db.updates || []).filter(function (u) { return u.goal !== g.id; });
+      settleChains(db, ctx, hit.filter(function (x) { return db.tasks.indexOf(x) >= 0; }));
+      log(db, ctx, '', '', 'Deleted ' + (L.yes(g.confidential) ? 'a confidential goal' : 'the goal "' + g.title + '"') + ' (' + g.id + ')' + (hit.some(function (x) { return x.goal !== g.id; }) ? '. Tasks in other goals no longer wait on it.' : ''));
+      return g.id;
+    },
+
+    addMilestone: function (db, d, ctx) {
+      var g = find(db.goals, d.goal, 'goal');
+      var m = milestone(db, ctx, d);
+      log(db, ctx, g.id, m.id, 'Added the milestone "' + m.title + '"');
+      return m.id;
+    },
+    updateMilestone: function (db, d, ctx) {
+      var m = find(db.milestones, d.id, 'milestone');
+      checkStale(db, m, d);
+      if (d.title !== undefined) m.title = need(d.title, 'Give the milestone a name.');
+      if (d.due !== undefined) m.due = date(d.due, 'Milestone date', true);
+      if (d.link !== undefined) m.link = link(d.link);
+      if (d.states !== undefined) m.states = itemStates(db, m.goal, d.states);
+      m.lastUpdated = ctx.today;
+      log(db, ctx, m.goal, m.id, 'Edited the milestone "' + m.title + '"');
+      return m.id;
+    },
+    removeMilestone: function (db, d, ctx) {
+      var m = find(db.milestones, d.id, 'milestone');
+      db.tasks.forEach(function (t) { if (t.milestone === m.id) t.milestone = ''; });
+      db.milestones = db.milestones.filter(function (x) { return x.id !== m.id; });
+      log(db, ctx, m.goal, '', 'Removed the milestone "' + m.title + '". Its tasks were kept.');
+      return m.id;
+    },
+
+    addTask: function (db, d, ctx, quiet) {
+      var g = find(db.goals, d.goal, 'goal');
+      // "Repeat for each state": one linked copy per state, each with its own owner and dates
+      if (d.repeat && d.perState && d.perState.length) {
+        var grp = groupId(db), ids = [];
+        d.perState.forEach(function (p) {
+          var one = {}; for (var k in d) one[k] = d[k];
+          delete one.repeat; delete one.perState;
+          one.states = [need(p.state, 'Pick a state for each copy.')];
+          if (p.owner !== undefined) { one.owner = p.owner; one.ownerTeam = p.ownerTeam; }
+          if (p.due !== undefined) one.due = p.due;
+          if (p.start !== undefined) one.start = p.start;
+          var id = A.addTask(db, one, ctx, true);
+          find(db.tasks, id, 'task').group = grp; ids.push(id);
+        });
+        if (!quiet) log(db, ctx, g.id, ids[0], 'Added "' + str(d.title) + '" for ' + d.perState.map(function (p) { return p.state; }).join(', '));
+        return ids[0];
+      }
+      var t = { id: nextId(db, db.tasks, 'T-', 4), goal: g.id, milestone: '', type: d.type === 'Approval' ? 'Approval' : 'Task', title: '', team: '', owner: '',
+        supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: d.status === 'Waiting' && d.type === 'Approval' ? 'Waiting' : 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', link: '', doneOn: '',
+        states: [], group: '', blockerType: '', clearBy: '', clearDate: '', lastUpdated: ctx.today };
+      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '', link: d.link || '' });
+      db.tasks.push(t);
+      if (d.beforeTaskId) { // planning backwards: the later task now waits on this one
+        var next = find(db.tasks, d.beforeTaskId, 'task');
+        var deps = L.list(next.dependsOn); if (deps.indexOf(t.id) < 0) deps.push(t.id); next.dependsOn = deps;
+      }
+      if (!quiet) log(db, ctx, g.id, t.id, 'Added the ' + (t.type === 'Approval' ? 'approval' : 'task') + ' "' + t.title + '"');
+      return t.id;
+    },
+    updateTask: function (db, d, ctx) {
+      var t = find(db.tasks, d.id, 'task'), wasDue = t.due, wasTitle = t.title, wasOpen = !L.isClosed(t);
+      checkStale(db, t, d);
+      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks', 'link'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
+      if (f.ownerTeam !== undefined && f.owner === undefined) f.owner = t.owner;
+      if (t.group && f.states !== undefined && L.list(f.states).length !== 1) fail('This task is one of a set repeated for each state, so it covers exactly one state.');
+      taskFields(db, t, f);
+      if (wasOpen && L.isClosed(t)) moveChain(db, ctx, t); else if (!wasOpen && !L.isClosed(t)) settleChains(db, ctx, dependents(db, t));
+      t.lastUpdated = ctx.today;
+      if (d.renameGroup && t.group && t.title !== wasTitle) {
+        db.tasks.forEach(function (x) { if (x.group === t.group && x.id !== t.id) { x.title = t.title; x.lastUpdated = ctx.today; } });
+        log(db, ctx, t.goal, t.id, 'Renamed "' + wasTitle + '" to "' + t.title + '" for every state');
+        return t.id;
+      }
+      log(db, ctx, t.goal, t.id, wasDue !== t.due ? 'Changed the planned due date of "' + t.title + '" to ' + nice(t.due) : 'Edited "' + t.title + '"');
+      return t.id;
+    },
+    updateStatus: function (db, d, ctx) {
+      var t = find(db.tasks, d.id, 'task'), undo = !!d._undo;
+      var allowed = t.type === 'Approval' ? L.APPROVAL_STATUSES : L.TASK_STATUSES;
+      if (allowed.indexOf(d.status) < 0) fail('Status should be one of: ' + allowed.join(', ') + '.');
+      if (!undo) {
+        if (d.status === 'Delayed') {
+          var nd = date(d.revisedDue, 'New date');
+          if (!nd) fail('Pick the new date this will be done by.');
+          if (t.due && nd <= t.due) fail('The new date should be after the planned date (' + nice(t.due) + '). If it is still on time, keep it In progress.');
+          if (nd < ctx.today) fail('The new date is already past. Pick the date it will really be done by.');
+          if (!str(d.delayReason)) fail('Add a short reason for the delay, so others know what happened.');
+        }
+        if (d.status === 'Blocked' && !str(d.delayReason)) fail('Say what is in the way, so someone can help clear it.');
+        if (d.status === 'Blocked' && str(d.blockerType) && L.BLOCKER_TYPES.indexOf(str(d.blockerType)) < 0) fail('Pick what kind of blocker this is.');
+        if (d.status === 'Sent back' && !str(d.delayReason)) fail('Say why it was sent back and what needs to change.');
+        if ((d.status === 'Done' || d.status === 'Approved') && str(d.doneOn) && date(d.doneOn, 'Done date') > ctx.today) fail('The done date can\'t be in the future.');
+        if (t.type === 'Approval' && (d.status === 'Approved' || d.status === 'Sent back')) {
+          var early = L.list(t.dependsOn).map(function (id) { return db.tasks.filter(function (y) { return y.id === id; })[0]; })
+            .filter(function (k) { return k && k.type === 'Approval' && !L.isClosed(k); })[0];
+          if (early) fail('"' + early.title + '" comes first in this approval chain and is still ' + early.status.toLowerCase() + '. Approvals go in order.');
+        }
+      }
+      var was = t.status, wasOpen = !L.isClosed(t);
+      if (d.status !== t.status) t.statusSince = ctx.today;
+      t.status = d.status;
+      if (undo) {
+        // Undo puts back exactly what was there before, including the blocker details and how long it had been in that status
+        ['revisedDue', 'delayReason', 'doneOn', 'blockerType', 'clearBy', 'clearDate', 'statusSince'].forEach(function (k) { if (d[k] !== undefined) t[k] = str(d[k]); });
+      } else {
+        if (d.revisedDue !== undefined) t.revisedDue = date(d.revisedDue, 'New date');
+        if (t.revisedDue && t.revisedDue === t.due) t.revisedDue = '';
+        if (d.delayReason !== undefined) t.delayReason = str(d.delayReason);
+        if (t.status === 'Done' || t.status === 'Approved') t.doneOn = date(d.doneOn, 'Done date') || ctx.today; else t.doneOn = '';
+        if (t.status === 'Not started' || t.status === 'In progress' || t.status === 'Waiting' || t.status === 'Done' || t.status === 'Approved') { if (was === 'Blocked' || was === 'Sent back' || was === 'In progress') t.delayReason = ''; }
+        if (t.status === 'Blocked') {
+          if (d.blockerType !== undefined) t.blockerType = str(d.blockerType);
+          if (d.clearBy !== undefined) t.clearBy = canon(db, d.clearBy);
+          if (d.clearDate !== undefined) t.clearDate = date(d.clearDate, 'Expected clear date');
+        } else { t.blockerType = ''; t.clearBy = ''; t.clearDate = ''; }
+      }
+      t.lastUpdated = ctx.today;
+      var text = 'Set "' + t.title + '" to ' + t.status;
+      if (undo) text = 'Undid the change: "' + t.title + '" is ' + t.status + ' again';
+      else if (was === 'Blocked' && t.status !== 'Blocked') text = 'Unblocked "' + t.title + '"' + (t.status !== 'In progress' ? ', now ' + t.status : '');
+      if (undo) {} else if (t.status === 'Delayed') text += ', new date ' + nice(t.revisedDue) + '. Reason: ' + t.delayReason;
+      else if (t.status === 'Blocked') text += '. ' + t.delayReason + (t.blockerType ? ' (' + t.blockerType.toLowerCase() + (t.clearBy ? ', ' + t.clearBy + ' to clear' : '') + (t.clearDate ? ' by ' + nice(t.clearDate) : '') + ')' : '');
+      else if (t.status === 'Sent back') text += '. ' + t.delayReason;
+      if (str(d.note)) text += '. ' + str(d.note);
+      log(db, ctx, t.goal, t.id, text);
+      if (t.status === 'Sent back' && was !== 'Sent back') reopenRequest(db, ctx, t);
+      if (L.isClosed(t) && wasOpen) moveChain(db, ctx, t);
+      if (!L.isClosed(t) && !wasOpen) settleChains(db, ctx, dependents(db, t));
+      return t.id;
+    },
+    removeTask: function (db, d, ctx) {
+      var t = find(db.tasks, d.id, 'task');
+      if (t.status !== 'Not started' && !(t.type === 'Approval' && t.status === 'Waiting'))
+        fail('Only work that has not started can be deleted, so the record stays complete. Set it to Cancelled instead.');
+      var hit = dropTask(db, t);
+      log(db, ctx, t.goal, '', 'Deleted the ' + (t.type === 'Approval' ? 'approval' : 'task') + ' "' + t.title + '"');
+      settleChains(db, ctx, hit);
+      return t.id;
+    },
+    addNote: function (db, d, ctx) {
+      var text = need(d.text, 'Write the update first.');
+      var goal = d.goal;
+      if (d.item && d.item.indexOf('T-') === 0) goal = find(db.tasks, d.item, 'task').goal;
+      if (d.item && d.item.indexOf('M-') === 0) goal = find(db.milestones, d.item, 'milestone').goal;
+      find(db.goals, goal, 'goal');
+      log(db, ctx, goal, d.item || goal, text);
+      return 'ok';
+    },
+    // Each state has its own head; they are filled in as owners when a task is repeated in each state
+    setStateHead: function (db, d, ctx) {
+      var st = need(d.state, 'Pick a state.');
+      if (allStates(db).indexOf(st) < 0) fail(st + ' is not on the list of states.');
+      var name = str(d.person);
+      db.people.forEach(function (x) { if (x.state === st) x.state = ''; });
+      if (name) { person(db, name, d.team); who(db, name).state = st; }
+      return st;
+    },
+    // The team directory: add or edit a person ahead of time so they can be picked from lists
+    savePerson: function (db, d, ctx) {
+      var name = need(d.person, 'Type their name.'), team = need(d.team, 'Pick their team.'), p, states = allStates(db);
+      if (str(d.original)) {
+        p = who(db, d.original); if (!p) fail('That person is no longer on the list. Refresh to see the latest.');
+        if (name !== p.person) {
+          if (db.people.some(function (x) { return x !== p && same(x.person, name); })) fail(name + ' is already on the list.');
+          var old = p.person;
+          db.tasks.forEach(function (t) { if (t.owner === old) t.owner = name; if (t.clearBy === old) t.clearBy = name; });
+          db.goals.forEach(function (g) { if (g.owner === old) g.owner = name; });
+          p.person = name;
+        }
+      } else {
+        if (who(db, name)) fail(who(db, name).person + ' is already on the list. Open them from the list to make changes.');
+        p = { person: name, role: '', states: [], state: '', active: true }; db.people.push(p);
+      }
+      p.team = team;
+      if (d.role !== undefined) p.role = str(d.role);
+      if (d.states !== undefined) p.states = L.list(d.states).filter(function (x) { return states.indexOf(x) >= 0; });
+      if (d.active !== undefined) p.active = d.active !== false;
+      if (d.headOf !== undefined) {
+        var h = str(d.headOf); if (h && states.indexOf(h) < 0) fail(h + ' is not on the list of states.');
+        if (h) db.people.forEach(function (x) { if (x !== p && x.state === h) x.state = ''; });
+        p.state = h;
+        if (h && L.list(p.states).indexOf(h) < 0) p.states = L.list(p.states).concat([h]);
+      }
+      log(db, ctx, '', '', (d.original ? 'Updated ' : 'Added ') + name + ' (' + team + ') in Teams & People');
+      return name;
+    },
+    addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; }
+  };
+
+  // The request an approval chain is waiting on: walk back through approvals to the first plain task.
+  function chainRequest(db, t) {
+    var seen = {}, stack = L.list(t.dependsOn).slice();
+    while (stack.length) {
+      var id = stack.shift(); if (seen[id]) continue; seen[id] = 1;
+      var x = db.tasks.filter(function (k) { return k.id === id; })[0]; if (!x) continue;
+      if (x.type !== 'Approval') return x;
+      stack = stack.concat(L.list(x.dependsOn));
+    }
+    return null;
+  }
+  // Sent back: the request goes back to its owner with the reason
+  function reopenRequest(db, ctx, appr) {
+    var r = chainRequest(db, appr); if (!r) return;
+    if (r.status === 'Done') { r.status = 'In progress'; r.doneOn = ''; r.statusSince = ctx.today; }
+    r.delayReason = 'Sent back by ' + (appr.owner || 'the approver') + ': ' + appr.delayReason;
+    r.lastUpdated = ctx.today;
+    log(db, ctx, r.goal, r.id, 'Reopened "' + r.title + '" because ' + (appr.owner || 'the approver') + ' sent it back: ' + appr.delayReason);
+  }
+  // Approvals after a task, in chain order
+  function laterApprovals(db, t) {
+    var out = [], seen = {}, stack = dependents(db, t);
+    while (stack.length) {
+      var x = stack.shift(); if (seen[x.id] || x.type !== 'Approval') continue; seen[x.id] = 1;
+      out.push(x); stack = stack.concat(dependents(db, x));
+    }
+    return out;
+  }
+  // Done, approved or cancelled: the next approval in line starts waiting.
+  // A request that was sent back and is now done again goes through the whole chain again:
+  // the first approver checks the changed request, everyone after waits their turn.
+  function moveChain(db, ctx, t) {
+    if (t.type !== 'Approval') {
+      var chain = laterApprovals(db, t);
+      if (chain.some(function (x) { return x.status === 'Sent back' && (chainRequest(db, x) || {}).id === t.id; })) {
+        chain.forEach(function (x) {
+          if (x.status === 'Cancelled') return;
+          x.status = 'Not started'; x.statusSince = ctx.today; x.doneOn = ''; x.delayReason = ''; x.lastUpdated = ctx.today;
+        });
+        log(db, ctx, t.goal, t.id, 'Resubmitted "' + t.title + '" after the changes. The approvals start again from the first step.');
+      }
+    }
+    db.tasks.forEach(function (x) {
+      if (x.type !== 'Approval' || x.status !== 'Not started' || L.list(x.dependsOn).indexOf(t.id) < 0) return;
+      var ready = L.list(x.dependsOn).every(function (id) { var k = db.tasks.filter(function (y) { return y.id === id; })[0]; return !k || L.isClosed(k); });
+      if (!ready) return;
+      x.status = 'Waiting'; x.statusSince = ctx.today; x.delayReason = ''; x.lastUpdated = ctx.today;
+      log(db, ctx, x.goal, x.id, '"' + x.title + '" is now waiting on ' + (x.owner || 'the approver'));
+    });
+  }
+
+  A.addApprovalChain = function (db, d, ctx) {
+    var g = find(db.goals, d.goal, 'goal');
+    var subject = need(d.subject, 'Say what needs approving, for example "Factory lease".');
+    var req = str(d.requestId) ? find(db.tasks, d.requestId, 'task') : null;
+    if (req && req.goal !== g.id) fail('That request belongs to another goal.');
+    var steps = (d.steps || []).filter(function (s) { return s.include !== false && str(s.label); });
+    if (!steps.length) fail('Keep at least one approval step.');
+    var prev = req ? req.id : '', ids = [], lastDue = req ? (req.revisedDue || req.due) : '', lastLabel = 'the request';
+    steps.forEach(function (s) { // check every step before adding any
+      if (!str(s.owner)) fail('Who approves the ' + str(s.label) + ' step?');
+      if (!str(s.due)) fail('Pick a date for the ' + str(s.label) + ' approval.');
+      var due = date(s.due, str(s.label) + ' date', true);
+      if (lastDue && due < lastDue) fail('The ' + str(s.label) + ' approval is dated before ' + lastLabel + ' (' + nice(lastDue) + '). Approvals happen in order, so each date should be on or after the one before.');
+      lastDue = due; lastLabel = 'the ' + str(s.label) + ' approval';
+    });
+    steps.forEach(function (s) {
+      var waiting = ids.length === 0 && (!req || L.isClosed(req));
+      var id = A.addTask(db, { goal: g.id, milestone: d.milestone || '', type: 'Approval', title: str(s.label) + ' approval: ' + subject, owner: s.owner, ownerTeam: s.ownerTeam || s.label,
+        due: s.due, states: d.states || [], dependsOn: prev ? [prev] : [], status: waiting ? 'Waiting' : 'Not started' }, ctx, true);
+      ids.push(id); prev = id;
+    });
+    log(db, ctx, g.id, ids[0], 'Added an approval chain for "' + subject + '": ' + steps.map(function (s) { return str(s.label); }).join(', then '));
+    return ids[0];
+  };
+
+  function run(db, action, data, ctx) {
+    if (!A[action]) fail('Unknown action');
+    ['goals', 'milestones', 'tasks', 'people', 'updates', 'goalStates'].forEach(function (k) { db[k] = db[k] || []; });
+    return A[action](db, data || {}, ctx);
+  }
+  // Which records an action created, in order, so the website can swap the IDs it guessed for the ones the Sheet gave out
+  function snapshot(db) {
+    var o = { groups: {} };
+    ['goals', 'milestones', 'tasks'].forEach(function (k) { o[k] = {}; (db[k] || []).forEach(function (r) { o[k][r.id] = 1; }); });
+    (db.tasks || []).forEach(function (t) { if (t.group) o.groups[t.group] = 1; });
+    return o;
+  }
+  function created(snap, db) {
+    var o = {};
+    ['goals', 'milestones', 'tasks'].forEach(function (k) { o[k] = (db[k] || []).filter(function (r) { return !snap[k][r.id]; }).map(function (r) { return r.id; }); });
+    o.groups = []; (db.tasks || []).forEach(function (t) { if (t.group && !snap.groups[t.group] && o.groups.indexOf(t.group) < 0) o.groups.push(t.group); });
+    return o;
+  }
+  return { run: run, has: function (a) { return !!A[a]; }, chainSteps: chainSteps, allStates: allStates, snapshot: snapshot, created: created };
 })();

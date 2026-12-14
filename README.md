@@ -2,11 +2,12 @@
 
 Live site: https://din8shh.github.io/OpsCal/
 
-A tracker for the business goals of the year. Every goal is a route from its first task to its target date. The site answers three questions for each goal: will we make it, where are we, and what is the critical blocker.
+A tracker for the business goals of the year. Each **goal** has a target date and is planned backwards into **milestones**, and each milestone into **tasks**. An **approval** is a task whose owner is the approver, so sign-off chains show up as real steps.
 
-- **Data** lives in a Google Sheet (tabs: Goals, Tasks, Teams & People, Settings).
-- **Service**: a small Google Apps Script web app attached to the Sheet. It reads the Sheet for the website and writes changes made in Edit mode. Writes need the edit passcode.
+- **Data** lives in a Google Sheet (tabs: Goals, Goal states, Milestones, Tasks, Updates, Teams & People, Settings).
+- **Service**: a small Google Apps Script web app attached to the Sheet. It hands the records to the website and saves changes. Saving needs the edit passcode.
 - **Website**: static files in `site/`, published to GitHub Pages by `.github/workflows/pages.yml` on every push to `main`. The site asks for a view code once per device.
+- The website shows a change straight away, then saves it to the Sheet. Anyone can click **New** or **Add task**; the first time they save, the site asks for the edit passcode and their name, and remembers both on that device.
 
 Until the service address is filled in, the website runs in **demo mode** with sample goals, so it can be tried safely.
 
@@ -16,7 +17,7 @@ Until the service address is filled in, the website runs in **demo mode** with s
 2. Delete what is in `Code.gs` there, and paste the whole of [`apps-script/Code.gs`](apps-script/Code.gs) from this repository.
 3. At the top of the pasted code, change the two codes:
    - `VIEW_CODE`: everyone types this once per device to open the website.
-   - `EDIT_PASSCODE`: only the strategy team uses this, to unlock Edit mode.
+   - `EDIT_PASSCODE`: only the strategy team has this. The site asks for it the first time someone saves a change.
 4. Click **Save**, choose the function **setup** in the toolbar and click **Run**. Google asks for permission the first time: allow it.
    Setup creates the tabs and headers, stores the two codes in Script Properties (never in the Sheet), and adds a daily refresh at 6 AM.
 5. After setup has run, you can put the two codes back to `change-me-...` in the editor and save. The real codes stay stored in Script Properties.
@@ -26,31 +27,48 @@ Until the service address is filled in, the website runs in **demo mode** with s
 
 To change a code later: open Apps Script, put the new code in the constant, run **setup** again.
 
+Upgrading from an earlier version: paste the new `Code.gs`, run **setup** again (it adds the new tab, columns and settings and keeps your rows), then deploy a new version.
+
 After editing `Code.gs` in a later version, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
 
 ## How the rules work
 
-- **Health** of a goal
-  - *Late*: the planned finish (the latest open-task deadline) is after the target date, or the target date has passed.
-  - *At risk*: any open task is overdue, delayed or blocked.
-  - *On track*: otherwise.
-- **Critical path**: from the task that finishes last, walk back through the dependency that finishes latest. These are the steps that move the goal date.
-- **Critical blocker**: the open task holding the goal back the most. Blocked tasks first, then the most days overdue or delayed. It shows how many tasks wait on it.
-- **Days to spare** = target date minus planned finish. Negative means late.
-- The original **due date is never overwritten**. A move goes into *Revised due date*, and *Delayed by* counts from the original due date.
-- **Pending** = not done and overdue, or due within 7 days (change the window on the Settings tab).
-- *Delayed* needs a revised date and a reason. *Blocked* needs a reason. *Done* records the date.
-- Only *Not started* tasks can be removed.
-- A new person typed into a form is added to Teams & People with their team.
+- **Goal health**
+  - *Off track*: the forecast finish (the latest open task or milestone date) is after the target date, or the target date has passed with work still open.
+  - *At risk*: any open task is overdue, blocked or sent back, or a milestone is late. A task moved to a new date (*Delayed*) is not at risk while it is within that new date; it shows "Re-planned +N days".
+  - *On track*: otherwise. Achieved, On hold and Dropped goals show their state instead.
+- **Holding things up**: the open task in the worst trouble. Blocked and sent-back work first, then the most days late. It shows how many tasks wait on it.
+- **Days to spare** = target date minus forecast finish. Negative means late.
+- **Needs attention**: blocked or sent back, overdue, delayed, an approval waiting longer than 3 days, or due within 7 days. Both windows are on the Settings tab.
+- The original **due date is never overwritten**. A move goes into *Revised due date*, and *Delayed by* counts from the original date.
+- *Delayed* needs a reason and a new date that is after the planned date and not in the past. *Blocked* and *Sent back* need a reason. *Done* and *Approved* record the date, which can't be in the future. Marking something done while it still waits on another task is allowed, with a note.
+- *Cancelled* closes a task or approval without doing it; it stays on record but no longer counts towards progress or health.
+- Only *Not started* tasks (and approvals still waiting) can be deleted; anything else can be set to Cancelled. A goal with started work cannot be deleted: mark it Dropped instead. Deleting a goal removes its updates and any links from other goals' tasks, and the deletion is logged.
+- IDs are never reused. The highest number given out is kept on the Settings tab (*Last IDs*); don't edit it.
+- If two people edit the same task, goal or milestone at once, only the fields each person changed are saved. If both changed the same field, the second person is told who changed it and asked to refresh.
+- Text is stored as plain text in the Sheet, so a title starting with "=" is never run as a formula and "1/4" never turns into a date.
+- *Your name* (asked when editing is unlocked) is typed by each person and not checked: the edit passcode is shared, so the name is only as reliable as the team.
+- The open website refreshes itself every 15 minutes and shows when it last did.
+- **File links**: a goal, a milestone and a task can each have one *File link* (a Google Sheet, an Excel file on OneDrive or SharePoint, or any web address). It shows as an *Open file* link on the goal page, a file icon next to milestones and tasks, and under *Files* in a task's panel, which also lists its milestone's and goal's files. The link has to be shared in Google or Microsoft for people to open it; the tracker only stores the address.
+- Every change is written to the **Updates** tab with who made it and when. People can also post notes.
+- A new person typed as an owner is added to Teams & People with their team.
+- **States**: a goal covers one or more states (list on the Settings tab), each with its own target date on the *Goal states* tab. The goal's target is the latest of them, and the goal is only as healthy as its worst state. A milestone or task with no states listed applies to all of the goal's states. Adding a state to a goal does not spread existing work to it. Removing a state deletes tasks only for that state that have not started and marks started ones Cancelled. A task "repeated in each state" becomes linked copies (same *Repeat group*), one per state, each with its own owner, date and status. Each state's head is suggested as that copy's owner, and anyone from the team directory can be picked instead. The team directory (Teams > People, saved on the Teams & People tab with Role, Works in states and State head of) feeds every owner and approver dropdown.
+- **Confidential goals**: people who open the site with the view code never receive them, or their milestones, tasks and updates. A task they can see that waits on a confidential task shows "a confidential task" instead of its name. The edit passcode is never put in a web address. After 30 wrong edit passcodes (or 100 wrong view codes) in a clock hour, that code is refused for the rest of the hour. The count is shared by everyone. Even with the edit passcode they stay hidden until someone turns on *Show confidential goals*, which lasts until the tab closes.
+- **Approval chains**: Head office, then Business Head, then Finance by default (Settings: *Approval chain*); any step can be left out. Each step waits for the one before it, and the first can wait for a request task. When a step is *Sent back*, the request reopens with the reason; when the request is marked done again, the chain starts over from the first step, so everyone checks the changed request. Steps can only be approved in order.
+- **Blockers** record the kind (internal team, external party, decision needed, money or budget), who has to clear it and when. A blocker is escalated to the goal owner after 1 day and to the Business Head after 3 days (Settings: *Escalate blockers after (days)*), and flagged once it is past its expected clear date.
 
 ## Repository
 
 | Path | What it is |
 | --- | --- |
-| `site/` | The website (no build step). `logic.js` holds the shared rules. |
+| `site/` | The website (no build step). `logic.js` holds the rules and `actions.js` the changes; both are shared with the service. |
 | `apps-script/server.js` | The service source. |
-| `apps-script/Code.gs` | Generated: service plus shared rules, ready to paste. |
+| `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
-| `test/` | `node test/logic.test.js` and `node test/server.test.js` |
+| `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js` |
 
 Run the site locally with `cd site && python3 -m http.server 8000`.
+
+## Housekeeping
+
+- **Each April**, copy the Updates tab to a new spreadsheet named for the year just ended, then delete its rows (keep the header). The website only loads the latest 1,500 updates, and a smaller tab keeps saving fast.
