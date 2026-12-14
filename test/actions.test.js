@@ -96,4 +96,12 @@ assert.throws(() => goal(db0(), { target: '2027-13-01' }), /should be a date/);
   run(db, 'updateTask', { id: t, link: '' }); assert.strictEqual(T(db, t).link, '');
   run(db, 'updateMilestone', { id: m, link: 'https://docs.google.com/spreadsheets/d/m' }); assert.match(db.milestones[0].link, /\/d\/m$/);
   assert.strictEqual(L.compute(db, ctx.today).goals[0].link, 'https://docs.google.com/spreadsheets/d/abc/edit'); }
+// the finish date can be set to the real day afterwards (site sends the same status with doneOn)
+{ const db = db0(), g = goal(db), t = task(db, g, { due: '2027-02-20' });
+  run(db, 'updateStatus', { id: t, status: 'Done' }, Object.assign({}, ctx, { today: '2027-02-25' }));
+  assert.strictEqual(T(db, t).doneOn, '2027-02-25'); assert.strictEqual(L.compute(db, ctx.today).tasks[0].delayedBy, 5);
+  run(db, 'updateStatus', { id: t, status: 'Done', doneOn: '2027-02-18', note: 'Finish date changed to 18 Feb 2027' });
+  assert.strictEqual(T(db, t).doneOn, '2027-02-18'); assert.strictEqual(T(db, t).statusSince, '2027-02-25'); assert.strictEqual(L.compute(db, ctx.today).tasks[0].delayedBy, 0);
+  assert.match(db.updates[db.updates.length - 1].text, /Finish date changed to 18 Feb 2027/);
+  assert.throws(() => run(db, 'updateStatus', { id: t, status: 'Done', doneOn: '2027-03-05' }), /can't be in the future/); }
 console.log('actions: all checks pass');

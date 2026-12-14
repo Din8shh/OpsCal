@@ -46,11 +46,12 @@ function toast(msg, opts) {
   const el = $('#toast');
   el.classList.toggle('err', !!opts.error);
   el.setAttribute('role', opts.error ? 'alert' : 'status');
-  el.innerHTML = (opts.error ? icon('alert', 16) : '') + '<span>' + esc(msg) + '</span>' + (opts.undo ? '<button type="button">Undo</button>' : '') + '<button type="button" class="tx" aria-label="Dismiss">' + icon('x', 14) + '</button>';
-  const b = el.querySelector('button:not(.tx)'); if (b) b.onclick = () => { el.classList.remove('on'); opts.undo(); };
+  el.innerHTML = (opts.error ? icon('alert', 16) : '') + '<span>' + esc(msg) + '</span>' + (opts.more ? '<button type="button" class="mo">' + esc(opts.more.label) + '</button>' : '') + (opts.undo ? '<button type="button" class="un">Undo</button>' : '') + '<button type="button" class="tx" aria-label="Dismiss">' + icon('x', 14) + '</button>';
+  const b = el.querySelector('.un'); if (b) b.onclick = () => { el.classList.remove('on'); opts.undo(); };
+  const mo = el.querySelector('.mo'); if (mo) mo.onclick = () => { el.classList.remove('on'); opts.more.fn(); };
   el.querySelector('.tx').onclick = () => el.classList.remove('on');
   el.classList.add('on'); clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.remove('on'), opts.error ? 9000 : opts.undo ? 6500 : 4200);
+  toastT = setTimeout(() => el.classList.remove('on'), opts.error ? 9000 : opts.more ? 8000 : opts.undo ? 6500 : 4200);
 }
 function spark(x, y) {
   if (reduced) return;
@@ -401,6 +402,7 @@ document.addEventListener('change', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'wstate') { S.work.state = el.value; render(false); return; }
+  if (el.id === 'doneOnIn') { saveDoneOn(el); return; }
   if (el.id === 'pteam') { S.newTeam = el.value === '__new'; const b = $('#pnewteam'); if (b) { b.hidden = !S.newTeam; if (S.newTeam) { const i = b.querySelector('input'); if (i) i.focus(); } } return; }
   if (PL && el.closest('#plan')) {
     plRead();

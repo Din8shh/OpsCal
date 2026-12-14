@@ -235,7 +235,7 @@ function eventsOn(d, st) {
   const ev = [], inSt = x => !st || (x.statesEff || []).indexOf(st) >= 0;
   active().forEach(g => { if (g.target === d) ev.push({ k: 'goal', t: g.title + ' target', g: g.id }); });
   D.milestones.forEach(m => { if (m.due === d && !m.done && isActive(m.goal) && inSt(m)) ev.push({ k: 'ms', t: m.title, g: m.goal }); });
-  D.tasks.forEach(t => { if (!t.done && t.currentDeadline === d && isActive(t.goal) && inSt(t)) ev.push({ k: 'task', t: t.title, id: t.id, g: t.goal }); });
+  D.tasks.forEach(t => { if (!t.done && !t.cancelled && t.currentDeadline === d && isActive(t.goal) && inSt(t)) ev.push({ k: 'task', t: t.title, id: t.id, g: t.goal, a: t.type === 'Approval' }); });
   return ev;
 }
 function week() {
@@ -243,7 +243,7 @@ function week() {
   for (let i = 0; i < 7; i++) {
     const d = L.addDays(S.today, i), w = dow(d), ev = eventsOn(d);
     h += '<div class="day' + (i === 0 ? ' today' : w === 0 || w === 6 ? ' wknd' : '') + '"><div><div class="dn">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYN[w]) + '</div><div class="dd num">' + P(d).d + '</div></div>' +
-      ev.map(e => e.id ? '<button class="ev" type="button" data-open="' + esc(e.id) + '">' + esc(e.t) + '</button>' : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>').join('') + '</div>';
+      ev.map(e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + '</button>' : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>').join('') + '</div>';
   }
   return '<div class="card week rise">' + h + '</div>';
 }
