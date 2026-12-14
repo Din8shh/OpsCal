@@ -9,30 +9,35 @@ var VIEW_CODE = 'change-me-view';      // everyone types this once per device to
 var EDIT_PASSCODE = 'change-me-edit';  // only the strategy team: asked the first time someone saves a change
 
 var DEFAULT_AREAS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'];
-var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy'];
+var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'];
+var DEFAULT_STATES = ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'];
+var DEFAULT_CHAIN = ['Head office', 'Business Head', 'Finance'];
 
 // Columns of each tab. "auto" columns are worked out by the tracker and rewritten on every change and every morning.
 var TABLES = {
-  Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Target date', 'Goal owner', 'Area', 'Priority', 'State', 'Last updated',
+  Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Target date', 'Goal owner', 'Area', 'Priority', 'State', 'Confidential', 'States', 'Last updated',
                   'Health', 'Progress', 'Forecast finish', 'Days to spare', 'Holding things up'],
-           keys: ['id', 'title', 'doneMeans', 'target', 'owner', 'area', 'priority', 'state', 'lastUpdated',
+           keys: ['id', 'title', 'doneMeans', 'target', 'owner', 'area', 'priority', 'state', 'confidential', 'states', 'lastUpdated',
                   'health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'],
-           dates: ['target', 'lastUpdated', 'plannedFinish'], auto: ['health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'] },
-  Milestones: { cols: ['Milestone ID', 'Goal ID', 'Milestone', 'Due date', 'Last updated', 'Progress', 'Forecast', 'Health'],
-           keys: ['id', 'goal', 'title', 'due', 'lastUpdated', 'progress', 'forecast', 'health'],
-           dates: ['due', 'lastUpdated', 'forecast'], auto: ['progress', 'forecast', 'health'] },
-  Tasks: { cols: ['Task ID', 'Goal ID', 'Milestone ID', 'Type', 'Task', 'Owner', 'Team', 'Supporting teams', "Can't start until",
-                  'Start date', 'Due date', 'Revised due date', 'Status', 'Status since', 'Reason', 'Remarks', 'Done on', 'Last updated',
-                  'Delayed by (days)', 'Needs attention'],
-           keys: ['id', 'goal', 'milestone', 'type', 'title', 'owner', 'team', 'supportingTeams', 'dependsOn',
-                  'start', 'due', 'revisedDue', 'status', 'statusSince', 'delayReason', 'remarks', 'doneOn', 'lastUpdated',
-                  'delayedBy', 'attentionText'],
-           dates: ['start', 'due', 'revisedDue', 'statusSince', 'doneOn', 'lastUpdated'], lists: ['supportingTeams', 'dependsOn'],
-           auto: ['delayedBy', 'attentionText'] },
+           dates: ['target', 'lastUpdated', 'plannedFinish'], lists: ['states'], bools: ['confidential'], auto: ['health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'] },
+  'Goal states': { cols: ['Goal ID', 'State', 'Target date', 'Health', 'Forecast finish'], keys: ['goal', 'state', 'target', 'health', 'plannedFinish'],
+           dates: ['target', 'plannedFinish'], auto: ['health', 'plannedFinish'] },
+  Milestones: { cols: ['Milestone ID', 'Goal ID', 'Milestone', 'Due date', 'States', 'Last updated', 'Progress', 'Forecast', 'Health'],
+           keys: ['id', 'goal', 'title', 'due', 'states', 'lastUpdated', 'progress', 'forecast', 'health'],
+           dates: ['due', 'lastUpdated', 'forecast'], lists: ['states'], auto: ['progress', 'forecast', 'health'] },
+  Tasks: { cols: ['Task ID', 'Goal ID', 'Milestone ID', 'Type', 'Task', 'States', 'Repeat group', 'Owner', 'Team', 'Supporting teams', "Can't start until",
+                  'Start date', 'Due date', 'Revised due date', 'Status', 'Status since', 'Reason', 'Blocker type', 'Must be cleared by', 'Expected to clear',
+                  'Remarks', 'Done on', 'Last updated', 'Delayed by (days)', 'Needs attention', 'Escalated to'],
+           keys: ['id', 'goal', 'milestone', 'type', 'title', 'states', 'group', 'owner', 'team', 'supportingTeams', 'dependsOn',
+                  'start', 'due', 'revisedDue', 'status', 'statusSince', 'delayReason', 'blockerType', 'clearBy', 'clearDate',
+                  'remarks', 'doneOn', 'lastUpdated', 'delayedBy', 'attentionText', 'escalatedTo'],
+           dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
+           auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
   'Teams & People': { cols: ['Team', 'Person', 'Role', 'Active'], keys: ['team', 'person', 'role', 'active'], dates: [] }
 };
-var TAB_ORDER = ['Goals', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
+var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
+var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];
 
 // ---------------------------------------------------------------- setup
 function setup() {
@@ -40,23 +45,27 @@ function setup() {
   TAB_ORDER.forEach(function (name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
     var cols = TABLES[name].cols;
-    if (sh.getLastRow() === 0) {
+    var head = sh.getLastRow() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String) : [];
+    if (head.join('|') !== cols.join('|')) {
+      // new or older layout: keep any rows (matched by column name) and rewrite them in the current layout
+      var rows = sh.getLastRow() > 1 ? readTable_(ss, name) : [];
+      sh.clearContents();
       sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
       sh.setFrozenRows(1);
+      if (rows.length) writeTable_(ss, name, rows);
     }
   });
   var st = ss.getSheetByName('Settings') || ss.insertSheet('Settings');
-  if (st.getLastRow() === 0) {
-    st.getRange(1, 1, 5, 2).setValues([
-      ['Setting', 'Value'],
-      ['Due soon window (days)', 7],
-      ['Flag approvals waiting longer than (days)', 3],
-      ['Areas', DEFAULT_AREAS.join(', ')],
-      ['Teams', DEFAULT_TEAMS.join(', ')]
-    ]);
-    st.getRange(1, 1, 1, 2).setFontWeight('bold');
-    st.setFrozenRows(1);
-  }
+  if (st.getLastRow() === 0) { st.getRange(1, 1, 1, 2).setValues([['Setting', 'Value']]).setFontWeight('bold'); st.setFrozenRows(1); }
+  var have = st.getDataRange().getValues().map(function (r) { return String(r[0]); });
+  [['Due soon window (days)', 7],
+   ['Flag approvals waiting longer than (days)', 3],
+   ['Escalate blockers after (days)', '1, 3'],
+   ['Areas', DEFAULT_AREAS.join(', ')],
+   ['Teams', DEFAULT_TEAMS.join(', ')],
+   ['States', DEFAULT_STATES.join(', ')],
+   ['Approval chain', DEFAULT_CHAIN.join(', ')]
+  ].forEach(function (row) { if (have.indexOf(row[0]) < 0) st.appendRow(row); });
   var first = ss.getSheetByName('Sheet1');
   if (first && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
   // Codes left as 'change-me-...' are not stored, so blanking them after setup keeps the stored ones.
@@ -79,8 +88,10 @@ function doGet(e) {
   var p = (e && e.parameter) || {};
   try {
     var props = PropertiesService.getScriptProperties();
-    if (p.code !== props.getProperty('VIEW_CODE') && p.code !== props.getProperty('EDIT_PASSCODE')) return json_({ ok: false, error: 'wrong-view-code' });
-    return json_({ ok: true, data: stored_() });
+    var edit = props.getProperty('EDIT_PASSCODE');
+    if (p.code !== props.getProperty('VIEW_CODE') && p.code !== edit) return json_({ ok: false, error: 'wrong-view-code' });
+    // Confidential goals only go to people who have the edit passcode
+    return json_({ ok: true, data: visible_(stored_(), p.pass === edit || p.code === edit) });
   } catch (err) { return json_({ ok: false, error: String(err && err.message || err) }); }
 }
 
@@ -104,19 +115,31 @@ function doPost(e) {
 // The website gets the stored records and works everything else out itself, with the same rules.
 function stored_(db) {
   db = db || load_();
-  return { goals: db.goals, milestones: db.milestones, tasks: db.tasks, people: db.people, updates: db.updates.slice(-1500), settings: db.settings, today: today_() };
+  return { goals: db.goals, goalStates: db.goalStates, milestones: db.milestones, tasks: db.tasks, people: db.people, updates: db.updates.slice(-1500), settings: db.settings, today: today_() };
+}
+// Leave out confidential goals and everything under them
+function visible_(data, full) {
+  if (full) return data;
+  var hide = {}; data.goals.forEach(function (g) { if (GoalLogic.yes(g.confidential)) hide[g.id] = 1; });
+  var keep = function (r) { return !hide[r.goal]; };
+  var out = {}; for (var k in data) out[k] = data[k];
+  out.goals = data.goals.filter(function (g) { return !hide[g.id]; });
+  out.goalStates = (data.goalStates || []).filter(keep);
+  out.milestones = data.milestones.filter(keep);
+  out.tasks = data.tasks.filter(keep);
+  out.updates = data.updates.filter(keep);
+  return out;
 }
 function load_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var db = {};
-  [['goals', 'Goals'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']].forEach(function (p) { db[p[0]] = readTable_(ss, p[1]); });
+  DB_KEYS.forEach(function (p) { db[p[0]] = readTable_(ss, p[1]); });
   db.settings = settings_();
   return db;
 }
 function save_(db) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  writeTable_(ss, 'Goals', db.goals); writeTable_(ss, 'Milestones', db.milestones); writeTable_(ss, 'Tasks', db.tasks);
-  writeTable_(ss, 'Updates', db.updates); writeTable_(ss, 'Teams & People', db.people);
+  DB_KEYS.forEach(function (p) { writeTable_(ss, p[1], db[p[0]] || []); });
 }
 function fillAuto_(db) {
   var c = GoalLogic.compute(db, today_());
@@ -124,7 +147,8 @@ function fillAuto_(db) {
   var g = by(c.goals), m = by(c.milestones), t = by(c.tasks);
   db.goals.forEach(function (x) { var y = g[x.id]; TABLES.Goals.auto.forEach(function (k) { x[k] = y[k]; }); if (y.holdup) x.holdup = y.holdup + ' (' + y.holdupWhy + ')'; });
   db.milestones.forEach(function (x) { var y = m[x.id]; TABLES.Milestones.auto.forEach(function (k) { x[k] = y[k]; }); });
-  db.tasks.forEach(function (x) { var y = t[x.id]; x.team = y.team; x.delayedBy = y.delayedBy || ''; x.attentionText = y.attention ? y.attention.badge : ''; });
+  db.tasks.forEach(function (x) { var y = t[x.id]; x.team = y.team; x.delayedBy = y.delayedBy || ''; x.attentionText = y.attention ? y.attention.badge : ''; x.escalatedTo = y.escalatedTo || ''; });
+  (db.goalStates || []).forEach(function (x) { var y = g[x.goal] && g[x.goal].byState[x.state]; x.health = y ? y.health : ''; x.plannedFinish = y ? y.plannedFinish : ''; });
 }
 function recalc_() { var db = load_(); fillAuto_(db); save_(db); }
 
@@ -142,6 +166,7 @@ function readTable_(ss, name) {
       else if (k === 'at') v = v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm') : String(v || '');
       else if ((def.lists || []).indexOf(k) >= 0) v = String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
       else if (k === 'active') v = !(v === false || String(v).toLowerCase() === 'no');
+      else if ((def.bools || []).indexOf(k) >= 0) v = GoalLogic.yes(v);
       else v = (v === null || v === undefined) ? '' : String(v).trim();
       o[k] = v;
     });
@@ -156,6 +181,7 @@ function writeTable_(ss, name, rows) {
       if (def.dates.indexOf(k) >= 0) return v ? Utilities.parseDate(String(v), tz, 'yyyy-MM-dd') : '';
       if ((def.lists || []).indexOf(k) >= 0) return Array.isArray(v) ? v.join(', ') : (v || '');
       if (k === 'active') return v === false ? 'No' : 'Yes';
+      if ((def.bools || []).indexOf(k) >= 0) return GoalLogic.yes(v) ? 'Yes' : '';
       return v === undefined || v === null ? '' : v;
     });
   });
@@ -168,7 +194,7 @@ function writeTable_(ss, name, rows) {
 }
 function settings_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings');
-  var s = { dueSoonDays: 7, approvalWaitDays: 3, areas: DEFAULT_AREAS.slice(), teams: DEFAULT_TEAMS.slice() };
+  var s = { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3], areas: DEFAULT_AREAS.slice(), teams: DEFAULT_TEAMS.slice(), states: DEFAULT_STATES.slice(), approvalChain: DEFAULT_CHAIN.slice() };
   if (!sh) return s;
   var split = function (v) { return String(v).split(',').map(function (x) { return x.trim(); }).filter(Boolean); };
   sh.getDataRange().getValues().slice(1).forEach(function (r) {
@@ -177,6 +203,9 @@ function settings_() {
     if (k.indexOf('Flag approvals') === 0 && Number(r[1])) s.approvalWaitDays = Number(r[1]);
     if ((k === 'Areas' || k === 'Categories') && r[1]) s.areas = split(r[1]);
     if (k === 'Teams' && r[1]) s.teams = split(r[1]);
+    if (k === 'States' && r[1]) s.states = split(r[1]);
+    if (k === 'Approval chain' && r[1]) s.approvalChain = split(r[1]);
+    if (k.indexOf('Escalate blockers') === 0 && r[1]) { var e = split(r[1]).map(Number).filter(function (n) { return n > 0; }); if (e.length) s.escalateDays = e; }
   });
   return s;
 }

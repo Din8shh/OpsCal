@@ -13,9 +13,11 @@ var SAMPLE_DATA = (function () {
   function M(id, goal, title, due) { return { id: id, goal: goal, title: title, due: due, lastUpdated: '2027-01-04' }; }
   function U(id, at, who, goal, item, text) { return { id: id, at: at, who: who, goal: goal, item: item, text: text }; }
   return {
-    settings: { dueSoonDays: 7, approvalWaitDays: 3,
+    settings: { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3],
+      states: ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'],
+      approvalChain: ['Head office', 'Business Head', 'Finance'],
       areas: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'],
-      teams: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy'] },
+      teams: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'] },
     people: [
       { team: 'Maintenance', person: 'Ravi K.', role: 'Maintenance Lead', active: true },
       { team: 'Operations', person: 'Sunil P.', role: 'Operations Manager', active: true },
@@ -25,14 +27,28 @@ var SAMPLE_DATA = (function () {
       { team: 'Tech', person: 'Kiran D.', role: 'IT Lead', active: true },
       { team: 'Marketing', person: 'Neha R.', role: 'Marketing Lead', active: true },
       { team: 'Business Head', person: 'Arjun M.', role: 'Business Head', active: true },
-      { team: 'Strategy', person: 'Dinesh Y.', role: 'Strategy', active: true }
+      { team: 'Strategy', person: 'Dinesh Y.', role: 'Strategy', active: true },
+      { team: 'Head office', person: 'Rohit V.', role: 'Head office controller', active: true },
+      { team: 'Operations', person: 'Farhan A.', role: 'Plant Manager, Rajasthan', active: true },
+      { team: 'Operations', person: 'Jignesh P.', role: 'Plant Manager, Gujarat', active: true }
     ],
     goals: [
-      { id: 'G-01', title: 'Move payroll to the new HR system', doneMeans: 'April payroll runs fully on the new system', target: '2027-04-01', owner: 'Kiran D.', area: 'Tech', priority: 'High', state: 'Active' },
-      { id: 'G-02', title: 'Start Madhya Pradesh operations', doneMeans: 'First shift running at the MP site', target: '2027-06-15', owner: 'Sunil P.', area: 'Operations', priority: 'High', state: 'Active' },
-      { id: 'G-03', title: 'Monsoon readiness for all lines', doneMeans: 'All lines pass the pre-monsoon check', target: '2027-06-30', owner: 'Ravi K.', area: 'Maintenance', priority: 'Medium', state: 'Active' },
-      { id: 'G-04', title: 'ISO 9001 certification', doneMeans: 'Certificate issued by the audit body', target: '2027-07-31', owner: 'Meera J.', area: 'Compliance', priority: 'Medium', state: 'Active' },
-      { id: 'G-05', title: 'Renew the factory fire licence', doneMeans: 'Renewed licence on file', target: '2027-02-28', owner: 'Meera J.', area: 'Compliance', priority: 'High', state: 'Achieved' }
+      { id: 'G-01', title: 'Move payroll to the new HR system', doneMeans: 'April payroll runs fully on the new system', target: '2027-04-01', owner: 'Kiran D.', area: 'Tech', priority: 'High', state: 'Active', states: ['Head office'] },
+      { id: 'G-02', title: 'Start Madhya Pradesh operations', doneMeans: 'First shift running at the MP site', target: '2027-06-15', owner: 'Sunil P.', area: 'Operations', priority: 'High', state: 'Active', states: ['Madhya Pradesh'] },
+      { id: 'G-03', title: 'Monsoon readiness for all lines', doneMeans: 'All lines pass the pre-monsoon check', target: '2027-06-30', owner: 'Ravi K.', area: 'Maintenance', priority: 'Medium', state: 'Active', states: ['Madhya Pradesh', 'Rajasthan', 'Gujarat'] },
+      { id: 'G-04', title: 'ISO 9001 certification', doneMeans: 'Certificate issued by the audit body', target: '2027-07-31', owner: 'Meera J.', area: 'Compliance', priority: 'Medium', state: 'Active', states: ['Head office'] },
+      { id: 'G-06', title: 'Acquire a running plant in Telangana', doneMeans: 'Purchase agreement signed and plant handed over', target: '2027-09-30', owner: 'Arjun M.', area: 'Operations', priority: 'High', state: 'Active', confidential: true, states: ['Telangana'] },
+      { id: 'G-05', title: 'Renew the factory fire licence', doneMeans: 'Renewed licence on file', target: '2027-02-28', owner: 'Meera J.', area: 'Compliance', priority: 'High', state: 'Achieved', states: ['Head office'] }
+    ],
+    goalStates: [
+      { goal: 'G-01', state: 'Head office', target: '2027-04-01' },
+      { goal: 'G-02', state: 'Madhya Pradesh', target: '2027-06-15' },
+      { goal: 'G-03', state: 'Madhya Pradesh', target: '2027-06-30' },
+      { goal: 'G-03', state: 'Rajasthan', target: '2027-06-28' },
+      { goal: 'G-03', state: 'Gujarat', target: '2027-06-30' },
+      { goal: 'G-04', state: 'Head office', target: '2027-07-31' },
+      { goal: 'G-05', state: 'Head office', target: '2027-02-28' },
+      { goal: 'G-06', state: 'Telangana', target: '2027-09-30' }
     ],
     milestones: [
       M('M-001', 'G-01', 'Vendor chosen and approved', '2027-02-05'),
@@ -47,7 +63,9 @@ var SAMPLE_DATA = (function () {
       M('M-010', 'G-04', 'Quality documents ready', '2027-04-05'),
       M('M-011', 'G-04', 'Internal audit closed', '2027-06-09'),
       M('M-012', 'G-04', 'Certified', '2027-07-20'),
-      M('M-013', 'G-05', 'Licence renewed', '2027-02-28')
+      M('M-013', 'G-05', 'Licence renewed', '2027-02-28'),
+      M('M-014', 'G-06', 'Due diligence done', '2027-06-30'),
+      M('M-015', 'G-06', 'Deal signed', '2027-09-30')
     ],
     tasks: [
       // G-01 Payroll
@@ -70,7 +88,8 @@ var SAMPLE_DATA = (function () {
       T('T-0006', 'G-02', 'M-005', 'Parts delivered', 'Ravi K.', ['T-0005'], '2027-03-21', '2027-05-15', 'Not started', { supportingTeams: ['Operations'] }),
       T('T-0007', 'G-02', 'M-005', 'Install and test machines', 'Ravi K.', ['T-0006'], '2027-05-16', '2027-06-05', 'Not started'),
       T('T-0008', 'G-02', 'M-005', 'Hire and train site team', 'Anita M.', [], '2027-03-01', '2027-05-31', 'In progress'),
-      T('T-0009', 'G-02', 'M-005', 'Factory licence', 'Meera J.', [], '2027-02-15', '2027-04-30', 'Blocked', { statusSince: '2027-03-13', delayReason: "Waiting for the state inspector's site visit" }),
+      T('T-0009', 'G-02', 'M-005', 'Factory licence', 'Meera J.', [], '2027-02-15', '2027-04-30', 'Blocked', { statusSince: '2027-03-13', delayReason: "Waiting for the state inspector's site visit",
+        blockerType: 'External party', clearBy: 'State factory inspector', clearDate: '2027-03-17' }),
       T('T-0010', 'G-02', 'M-006', 'First shift goes live', 'Sunil P.', ['T-0007', 'T-0008', 'T-0009'], '2027-06-06', '2027-06-15', 'Not started'),
       // G-03 Monsoon readiness
       T('T-0021', 'G-03', 'M-007', 'Agree pre-monsoon checklist', 'Ravi K.', [], '2027-03-01', '2027-03-12', 'Done', { doneOn: '2027-03-11' }),
@@ -79,6 +98,10 @@ var SAMPLE_DATA = (function () {
       T('T-0024', 'G-03', 'M-008', 'Roof and drain repairs', 'Ravi K.', ['T-0023'], '2027-05-12', '2027-05-31', 'Not started'),
       T('T-0025', 'G-03', 'M-009', 'Backup power and pump check', 'Sunil P.', ['T-0021'], '2027-05-20', '2027-06-15', 'Not started'),
       T('T-0026', 'G-03', 'M-009', 'Final monsoon readiness check', 'Ravi K.', ['T-0024', 'T-0025'], '2027-06-16', '2027-06-25', 'Not started'),
+      // repeated in each state: one linked copy per plant
+      T('T-0027', 'G-03', 'M-008', 'Clear the plant storm drains', 'Ravi K.', ['T-0022'], '2027-04-20', '2027-05-20', 'Not started', { states: ['Madhya Pradesh'], group: 'R-001' }),
+      T('T-0028', 'G-03', 'M-008', 'Clear the plant storm drains', 'Farhan A.', ['T-0022'], '2027-04-20', '2027-05-10', 'Not started', { states: ['Rajasthan'], group: 'R-001' }),
+      T('T-0029', 'G-03', 'M-008', 'Clear the plant storm drains', 'Jignesh P.', [], '2027-03-01', '2027-03-15', 'Done', { states: ['Gujarat'], group: 'R-001', doneOn: '2027-03-12' }),
       // G-04 ISO 9001
       T('T-0031', 'G-04', 'M-010', 'Appoint ISO consultant', 'Meera J.', [], '2027-02-15', '2027-03-01', 'Done', { doneOn: '2027-02-26' }),
       T('T-0032', 'G-04', 'M-010', 'Gap assessment', 'Meera J.', ['T-0031'], '2027-03-02', '2027-03-15', 'Done', { doneOn: '2027-03-15' }),
@@ -91,7 +114,14 @@ var SAMPLE_DATA = (function () {
       T('T-0039', 'G-04', 'M-012', 'Stage 2 audit and certificate', 'Meera J.', ['T-0038'], '2027-07-15', '2027-07-20', 'Not started'),
       // G-05 (achieved)
       T('T-0041', 'G-05', 'M-013', 'Fire safety inspection', 'Ravi K.', [], '2027-01-10', '2027-02-10', 'Done', { doneOn: '2027-02-08' }),
-      T('T-0042', 'G-05', 'M-013', 'Submit renewal and pay fee', 'Meera J.', ['T-0041'], '2027-02-11', '2027-02-28', 'Done', { doneOn: '2027-02-24' })
+      T('T-0042', 'G-05', 'M-013', 'Submit renewal and pay fee', 'Meera J.', ['T-0041'], '2027-02-11', '2027-02-28', 'Done', { doneOn: '2027-02-24' }),
+      // G-06 (confidential): an approval chain waiting on the valuation
+      T('T-0051', 'G-06', 'M-014', 'Shortlist plants for sale', 'Sunil P.', [], '2027-02-15', '2027-03-05', 'Done', { doneOn: '2027-03-04' }),
+      T('T-0052', 'G-06', 'M-014', 'Valuation and due diligence', 'Priya S.', ['T-0051'], '2027-03-06', '2027-05-31', 'In progress'),
+      T('T-0053', 'G-06', 'M-014', 'Head office approval: Plant acquisition', 'Rohit V.', ['T-0052'], '2027-06-01', '2027-06-10', 'Not started', AP),
+      T('T-0054', 'G-06', 'M-014', 'Business Head approval: Plant acquisition', 'Arjun M.', ['T-0053'], '2027-06-11', '2027-06-20', 'Not started', AP),
+      T('T-0055', 'G-06', 'M-014', 'Finance approval: Plant acquisition', 'Priya S.', ['T-0054'], '2027-06-21', '2027-06-30', 'Not started', AP),
+      T('T-0056', 'G-06', 'M-015', 'Sign the purchase agreement', 'Arjun M.', ['T-0055'], '2027-07-01', '2027-09-15', 'Not started')
     ],
     updates: [
       U('U-00001', '2027-03-10 11:20', 'Ravi K.', 'G-02', 'T-0004', 'Set "Business Head approval for parts budget" to Waiting. Quotes from three vendors attached in the shared drive.'),
@@ -99,7 +129,8 @@ var SAMPLE_DATA = (function () {
       U('U-00003', '2027-03-13 10:40', 'Meera J.', 'G-02', 'T-0009', "Set \"Factory licence\" to Blocked. Waiting for the state inspector's site visit"),
       U('U-00004', '2027-03-15 18:10', 'Meera J.', 'G-04', 'T-0032', 'Set "Gap assessment" to Done'),
       U('U-00005', '2027-03-17 09:30', 'Dinesh Y.', 'G-02', 'T-0009', 'Asked the Collector\'s office for an inspection date. Follow up on Monday.'),
-      U('U-00006', '2027-03-18 15:45', 'Anita M.', 'G-02', 'T-0008', '12 of 30 operators hired. Training starts 5 April.')
+      U('U-00006', '2027-03-18 15:45', 'Anita M.', 'G-02', 'T-0008', '12 of 30 operators hired. Training starts 5 April.'),
+      U('U-00007', '2027-03-18 17:20', 'Arjun M.', 'G-06', 'T-0052', 'Seller shared three years of accounts. Valuation team starts Monday.')
     ]
   };
 })();

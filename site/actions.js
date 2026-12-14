@@ -34,19 +34,61 @@ var GoalActions = (function () {
     db.updates = db.updates || [];
     db.updates.push({ id: nextId(db.updates, 'U-', 5), at: ctx.now || ctx.today, who: ctx.who || '', goal: goal || '', item: item || '', text: text });
   }
+  function settingsList(db, key, dflt) { var v = db.settings && db.settings[key]; v = L.list(v); return v.length ? v : dflt; }
+  function allStates(db) { return settingsList(db, 'states', L.DEFAULT_STATES); }
+  function chainSteps(db) { return settingsList(db, 'approvalChain', ['Head office', 'Business Head', 'Finance']); }
+  // States for a milestone or task: must be some of the goal's states. Empty means all of the goal's states.
+  function itemStates(db, goalId, v) {
+    var g = find(db.goals, goalId, 'goal'), gs = L.list(g.states), s = L.list(v);
+    if (!gs.length) return [];
+    s.forEach(function (x) { if (gs.indexOf(x) < 0) fail(x + ' is not one of this goal\'s states. Add it to the goal first.'); });
+    return s.length === gs.length ? [] : s;
+  }
+  function groupId(db) {
+    var n = 0; db.tasks.forEach(function (t) { var m = String(t.group || '').match(/(\d+)$/); if (m) n = Math.max(n, Number(m[1])); });
+    var s = String(n + 1); while (s.length < 3) s = '0' + s; return 'R-' + s;
+  }
   function areas(db) { return (db.settings && db.settings.areas && db.settings.areas.length) ? db.settings.areas : ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing']; }
 
   function goalFields(db, g, d) {
     if (d.title !== undefined) g.title = need(d.title, 'Give the goal a name, for example "Start Madhya Pradesh operations".');
     if (d.doneMeans !== undefined) g.doneMeans = str(d.doneMeans);
-    if (d.target !== undefined) g.target = date(d.target, 'Target date', true);
+    if (d.target !== undefined) g.target = date(d.target, 'Target date');
+    if (d.confidential !== undefined) g.confidential = L.yes(d.confidential);
+    if (d.states !== undefined) {
+      var ok = allStates(db), ss = L.list(d.states);
+      ss.forEach(function (x) { if (ok.indexOf(x) < 0) fail(x + ' is not on the list of states. Add it in Settings first.'); });
+      var was = L.list(g.states);
+      g.states = ss;
+      // states taken off the goal come off its milestones and tasks too
+      was.filter(function (x) { return ss.indexOf(x) < 0; }).forEach(function (gone) {
+        db.milestones.concat(db.tasks).forEach(function (r) {
+          if (r.goal !== g.id) return;
+          var l = L.list(r.states); if (l.indexOf(gone) < 0) return;
+          l = l.filter(function (x) { return x !== gone; }); r.states = l;
+        });
+      });
+    }
+    if (d.states !== undefined || d.stateTargets !== undefined) {
+      db.goalStates = db.goalStates || [];
+      var tg = d.stateTargets || {}, mine = db.goalStates.filter(function (r) { return r.goal === g.id; }), keep = [];
+      L.list(g.states).forEach(function (s) {
+        var row = mine.filter(function (r) { return r.state === s; })[0];
+        var dt = tg[s] !== undefined && str(tg[s]) ? date(tg[s], s + ' target date') : (row && row.target) || g.target;
+        if (!dt) fail('Pick a target date for ' + s + '.');
+        keep.push({ goal: g.id, state: s, target: dt });
+      });
+      db.goalStates = db.goalStates.filter(function (r) { return r.goal !== g.id; }).concat(keep);
+      if (keep.length) g.target = keep.map(function (r) { return r.target; }).sort().pop();
+    }
+    if (!g.target) fail('Pick a target date.');
     if (d.owner !== undefined) { g.owner = need(d.owner, 'Every goal needs an owner.'); person(db, g.owner, d.ownerTeam); }
     if (d.area !== undefined) { g.area = str(d.area); if (g.area && areas(db).indexOf(g.area) < 0) fail('Area should be one of: ' + areas(db).join(', ') + '.'); }
     if (d.priority !== undefined) { g.priority = str(d.priority) || 'Medium'; if (L.PRIORITIES.indexOf(g.priority) < 0) fail('Priority should be High, Medium or Low.'); }
     if (d.state !== undefined) { g.state = str(d.state) || 'Active'; if (L.GOAL_STATES.indexOf(g.state) < 0) fail('State should be one of: ' + L.GOAL_STATES.join(', ') + '.'); }
   }
   function milestone(db, ctx, d) {
-    var m = { id: nextId(db.milestones, 'M-', 3), goal: d.goal, title: need(d.title, 'Give the milestone a name, for example "Equipment sourced".'), due: date(d.due, 'Milestone date', true), lastUpdated: ctx.today };
+    var m = { id: nextId(db.milestones, 'M-', 3), goal: d.goal, title: need(d.title, 'Give the milestone a name, for example "Equipment sourced".'), due: date(d.due, 'Milestone date', true), states: itemStates(db, d.goal, d.states), lastUpdated: ctx.today };
     db.milestones.push(m); return m;
   }
   function taskFields(db, t, d) {
@@ -54,6 +96,7 @@ var GoalActions = (function () {
     if (d.type !== undefined) t.type = d.type === 'Approval' ? 'Approval' : 'Task';
     if (d.owner !== undefined) { t.owner = need(d.owner, t.type === 'Approval' ? 'Who needs to approve this?' : 'Every task needs an owner.'); t.team = person(db, t.owner, d.ownerTeam); }
     if (d.milestone !== undefined) { t.milestone = str(d.milestone); if (t.milestone) { var m = find(db.milestones, t.milestone, 'milestone'); if (m.goal !== t.goal) fail('That milestone belongs to another goal.'); } }
+    if (d.states !== undefined) t.states = itemStates(db, t.goal, d.states);
     if (d.supportingTeams !== undefined) t.supportingTeams = L.list(d.supportingTeams);
     if (d.dependsOn !== undefined) {
       t.dependsOn = L.list(d.dependsOn).filter(function (id) { return id !== t.id; });
@@ -73,22 +116,23 @@ var GoalActions = (function () {
 
     // A goal, optionally with its milestones and first tasks, in one go (the "Create goal" steps).
     addGoal: function (db, d, ctx) {
-      var g = { id: nextId(db.goals, 'G-', 2), title: '', doneMeans: '', target: '', owner: '', area: '', priority: 'Medium', state: 'Active', lastUpdated: ctx.today };
-      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, target: d.target, owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium' });
+      var g = { id: nextId(db.goals, 'G-', 2), title: '', doneMeans: '', target: '', owner: '', area: '', priority: 'Medium', state: 'Active', confidential: false, states: [], lastUpdated: ctx.today };
+      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, target: d.target || '', owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium',
+        confidential: !!d.confidential, states: d.states || [], stateTargets: d.stateTargets || {} });
       db.goals.push(g);
-      var ms = (d.milestones || []).filter(function (m) { return str(m.title); }).map(function (m) { return milestone(db, ctx, { goal: g.id, title: m.title, due: m.due || g.target }); });
+      var ms = (d.milestones || []).filter(function (m) { return str(m.title); }).map(function (m) { return milestone(db, ctx, { goal: g.id, title: m.title, due: m.due || g.target, states: m.states || [] }); });
       (d.tasks || []).filter(function (t) { return str(t.title); }).forEach(function (t) {
         var m = ms[Number(t.milestoneIndex)];
-        A.addTask(db, { goal: g.id, milestone: m ? m.id : '', title: t.title, owner: t.owner, ownerTeam: t.ownerTeam, due: t.due, type: t.type }, ctx, true);
+        A.addTask(db, { goal: g.id, milestone: m ? m.id : '', title: t.title, owner: t.owner, ownerTeam: t.ownerTeam, due: t.due, type: t.type, states: t.states || [] }, ctx, true);
       });
       log(db, ctx, g.id, g.id, 'Created the goal');
       return g.id;
     },
     updateGoal: function (db, d, ctx) {
-      var g = find(db.goals, d.id, 'goal'), was = g.state, wasTarget = g.target;
+      var g = find(db.goals, d.id, 'goal'), was = g.state, wasTarget = g.target, wasConf = L.yes(g.confidential);
       goalFields(db, g, d);
       g.lastUpdated = ctx.today;
-      log(db, ctx, g.id, g.id, was !== g.state ? 'Marked the goal ' + g.state.toLowerCase() : wasTarget !== g.target ? 'Moved the target date to ' + nice(g.target) : 'Edited the goal');
+      log(db, ctx, g.id, g.id, was !== g.state ? 'Marked the goal ' + g.state.toLowerCase() : wasTarget !== g.target ? 'Moved the target date to ' + nice(g.target) : d.confidential !== undefined && L.yes(d.confidential) !== wasConf ? (g.confidential ? 'Made the goal confidential' : 'Made the goal visible to everyone') : 'Edited the goal');
       return g.id;
     },
     removeGoal: function (db, d) {
@@ -98,6 +142,7 @@ var GoalActions = (function () {
       db.tasks = db.tasks.filter(function (t) { return t.goal !== g.id; });
       db.milestones = db.milestones.filter(function (m) { return m.goal !== g.id; });
       db.goals = db.goals.filter(function (x) { return x.id !== g.id; });
+      db.goalStates = (db.goalStates || []).filter(function (r) { return r.goal !== g.id; });
       return g.id;
     },
 
@@ -111,6 +156,7 @@ var GoalActions = (function () {
       var m = find(db.milestones, d.id, 'milestone');
       if (d.title !== undefined) m.title = need(d.title, 'Give the milestone a name.');
       if (d.due !== undefined) m.due = date(d.due, 'Milestone date', true);
+      if (d.states !== undefined) m.states = itemStates(db, m.goal, d.states);
       m.lastUpdated = ctx.today;
       log(db, ctx, m.goal, m.id, 'Edited the milestone "' + m.title + '"');
       return m.id;
@@ -125,9 +171,26 @@ var GoalActions = (function () {
 
     addTask: function (db, d, ctx, quiet) {
       var g = find(db.goals, d.goal, 'goal');
+      // "Repeat for each state": one linked copy per state, each with its own owner and dates
+      if (d.repeat && d.perState && d.perState.length) {
+        var grp = groupId(db), ids = [];
+        d.perState.forEach(function (p) {
+          var one = {}; for (var k in d) one[k] = d[k];
+          delete one.repeat; delete one.perState;
+          one.states = [need(p.state, 'Pick a state for each copy.')];
+          if (p.owner !== undefined) { one.owner = p.owner; one.ownerTeam = p.ownerTeam; }
+          if (p.due !== undefined) one.due = p.due;
+          if (p.start !== undefined) one.start = p.start;
+          var id = A.addTask(db, one, ctx, true);
+          find(db.tasks, id, 'task').group = grp; ids.push(id);
+        });
+        if (!quiet) log(db, ctx, g.id, ids[0], 'Added "' + str(d.title) + '" for ' + d.perState.map(function (p) { return p.state; }).join(', '));
+        return ids[0];
+      }
       var t = { id: nextId(db.tasks, 'T-', 4), goal: g.id, milestone: '', type: d.type === 'Approval' ? 'Approval' : 'Task', title: '', team: '', owner: '',
-        supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', doneOn: '', lastUpdated: ctx.today };
-      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '' });
+        supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: d.status === 'Waiting' && d.type === 'Approval' ? 'Waiting' : 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', doneOn: '',
+        states: [], group: '', blockerType: '', clearBy: '', clearDate: '', lastUpdated: ctx.today };
+      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '' });
       db.tasks.push(t);
       if (d.beforeTaskId) { // planning backwards: the later task now waits on this one
         var next = find(db.tasks, d.beforeTaskId, 'task');
@@ -137,11 +200,17 @@ var GoalActions = (function () {
       return t.id;
     },
     updateTask: function (db, d, ctx) {
-      var t = find(db.tasks, d.id, 'task'), wasDue = t.due;
-      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
+      var t = find(db.tasks, d.id, 'task'), wasDue = t.due, wasTitle = t.title;
+      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
       if (f.ownerTeam !== undefined && f.owner === undefined) f.owner = t.owner;
+      if (t.group && f.states !== undefined && L.list(f.states).length !== 1) fail('This task is one of a set repeated for each state, so it covers exactly one state.');
       taskFields(db, t, f);
       t.lastUpdated = ctx.today;
+      if (d.renameGroup && t.group && t.title !== wasTitle) {
+        db.tasks.forEach(function (x) { if (x.group === t.group && x.id !== t.id) { x.title = t.title; x.lastUpdated = ctx.today; } });
+        log(db, ctx, t.goal, t.id, 'Renamed "' + wasTitle + '" to "' + t.title + '" for every state');
+        return t.id;
+      }
       log(db, ctx, t.goal, t.id, wasDue !== t.due ? 'Changed the planned due date of "' + t.title + '" to ' + nice(t.due) : 'Edited "' + t.title + '"');
       return t.id;
     },
@@ -152,6 +221,7 @@ var GoalActions = (function () {
       if (d.status === 'Delayed' && !str(d.revisedDue)) fail('Pick the new date this will be done by.');
       if (d.status === 'Delayed' && !str(d.delayReason)) fail('Add a short reason for the delay, so others know what happened.');
       if (d.status === 'Blocked' && !str(d.delayReason)) fail('Say what is in the way, so someone can help clear it.');
+      if (d.status === 'Blocked' && str(d.blockerType) && L.BLOCKER_TYPES.indexOf(str(d.blockerType)) < 0) fail('Pick what kind of blocker this is.');
       if (d.status === 'Sent back' && !str(d.delayReason)) fail('Say why it was sent back and what needs to change.');
       if (d.status !== t.status) t.statusSince = ctx.today;
       var was = t.status;
@@ -160,13 +230,22 @@ var GoalActions = (function () {
       if (t.revisedDue && t.revisedDue === t.due) t.revisedDue = '';
       if (d.delayReason !== undefined) t.delayReason = str(d.delayReason);
       if (t.status === 'Done' || t.status === 'Approved') t.doneOn = date(d.doneOn, 'Done date') || ctx.today; else t.doneOn = '';
-      if (t.status === 'Not started' || t.status === 'In progress' || t.status === 'Waiting' || t.status === 'Done' || t.status === 'Approved') { if (was === 'Blocked' || was === 'Sent back') t.delayReason = ''; }
+      if (t.status === 'Not started' || t.status === 'In progress' || t.status === 'Waiting' || t.status === 'Done' || t.status === 'Approved') { if (was === 'Blocked' || was === 'Sent back' || was === 'In progress') t.delayReason = ''; }
+      if (t.status === 'Blocked') {
+        if (d.blockerType !== undefined) t.blockerType = str(d.blockerType);
+        if (d.clearBy !== undefined) t.clearBy = str(d.clearBy);
+        if (d.clearDate !== undefined) t.clearDate = date(d.clearDate, 'Expected clear date');
+      } else { t.blockerType = ''; t.clearBy = ''; t.clearDate = ''; }
       t.lastUpdated = ctx.today;
       var text = 'Set "' + t.title + '" to ' + t.status;
+      if (was === 'Blocked' && t.status !== 'Blocked') text = 'Unblocked "' + t.title + '"' + (t.status !== 'In progress' ? ', now ' + t.status : '');
       if (t.status === 'Delayed') text += ', new date ' + nice(t.revisedDue) + '. Reason: ' + t.delayReason;
-      else if (t.status === 'Blocked' || t.status === 'Sent back') text += '. ' + t.delayReason;
+      else if (t.status === 'Blocked') text += '. ' + t.delayReason + (t.blockerType ? ' (' + t.blockerType.toLowerCase() + (t.clearBy ? ', ' + t.clearBy + ' to clear' : '') + (t.clearDate ? ' by ' + nice(t.clearDate) : '') + ')' : '');
+      else if (t.status === 'Sent back') text += '. ' + t.delayReason;
       if (str(d.note)) text += '. ' + str(d.note);
       log(db, ctx, t.goal, t.id, text);
+      if (t.status === 'Sent back' && was !== 'Sent back') reopenRequest(db, ctx, t);
+      if ((t.status === 'Done' || t.status === 'Approved') && was !== t.status) moveChain(db, ctx, t);
       return t.id;
     },
     removeTask: function (db, d, ctx) {
@@ -189,11 +268,65 @@ var GoalActions = (function () {
     addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; }
   };
 
+  // The request an approval chain is waiting on: walk back through approvals to the first plain task.
+  function chainRequest(db, t) {
+    var seen = {}, stack = L.list(t.dependsOn).slice();
+    while (stack.length) {
+      var id = stack.shift(); if (seen[id]) continue; seen[id] = 1;
+      var x = db.tasks.filter(function (k) { return k.id === id; })[0]; if (!x) continue;
+      if (x.type !== 'Approval') return x;
+      stack = stack.concat(L.list(x.dependsOn));
+    }
+    return null;
+  }
+  // Sent back: the request goes back to its owner with the reason
+  function reopenRequest(db, ctx, appr) {
+    var r = chainRequest(db, appr); if (!r) return;
+    if (r.status === 'Done') { r.status = 'In progress'; r.doneOn = ''; r.statusSince = ctx.today; }
+    r.delayReason = 'Sent back by ' + (appr.owner || 'the approver') + ': ' + appr.delayReason;
+    r.lastUpdated = ctx.today;
+    log(db, ctx, r.goal, r.id, 'Reopened "' + r.title + '" because ' + (appr.owner || 'the approver') + ' sent it back: ' + appr.delayReason);
+  }
+  // Done or approved: the next approval in line starts waiting; a resubmitted request goes back to whoever sent it back
+  function moveChain(db, ctx, t) {
+    db.tasks.forEach(function (x) {
+      if (x.type !== 'Approval' || L.isDone(x)) return;
+      var go = false;
+      if (x.status === 'Not started' && L.list(x.dependsOn).indexOf(t.id) >= 0)
+        go = L.list(x.dependsOn).every(function (id) { var k = db.tasks.filter(function (y) { return y.id === id; })[0]; return !k || L.isDone(k); });
+      if (x.status === 'Sent back' && t.type !== 'Approval') { var r = chainRequest(db, x); go = !!r && r.id === t.id; }
+      if (!go) return;
+      var back = x.status === 'Sent back';
+      x.status = 'Waiting'; x.statusSince = ctx.today; x.delayReason = ''; x.lastUpdated = ctx.today;
+      log(db, ctx, x.goal, x.id, back ? 'Sent "' + x.title + '" back to ' + (x.owner || 'the approver') + ' after the changes' : '"' + x.title + '" is now waiting on ' + (x.owner || 'the approver'));
+    });
+  }
+
+  A.addApprovalChain = function (db, d, ctx) {
+    var g = find(db.goals, d.goal, 'goal');
+    var subject = need(d.subject, 'Say what needs approving, for example "Factory lease".');
+    var req = str(d.requestId) ? find(db.tasks, d.requestId, 'task') : null;
+    if (req && req.goal !== g.id) fail('That request belongs to another goal.');
+    var steps = (d.steps || []).filter(function (s) { return s.include !== false && str(s.label); });
+    if (!steps.length) fail('Keep at least one approval step.');
+    var prev = req ? req.id : '', ids = [];
+    steps.forEach(function (s) {
+      if (!str(s.owner)) fail('Who approves the ' + str(s.label) + ' step?');
+      if (!str(s.due)) fail('Pick a date for the ' + str(s.label) + ' approval.');
+      var waiting = ids.length === 0 && (!req || L.isDone(req));
+      var id = A.addTask(db, { goal: g.id, milestone: d.milestone || '', type: 'Approval', title: str(s.label) + ' approval: ' + subject, owner: s.owner, ownerTeam: s.ownerTeam || s.label,
+        due: s.due, states: d.states || [], dependsOn: prev ? [prev] : [], status: waiting ? 'Waiting' : 'Not started' }, ctx, true);
+      ids.push(id); prev = id;
+    });
+    log(db, ctx, g.id, ids[0], 'Added an approval chain for "' + subject + '": ' + steps.map(function (s) { return str(s.label); }).join(', then '));
+    return ids[0];
+  };
+
   function run(db, action, data, ctx) {
     if (!A[action]) fail('Unknown action');
-    ['goals', 'milestones', 'tasks', 'people', 'updates'].forEach(function (k) { db[k] = db[k] || []; });
+    ['goals', 'milestones', 'tasks', 'people', 'updates', 'goalStates'].forEach(function (k) { db[k] = db[k] || []; });
     return A[action](db, data || {}, ctx);
   }
-  return { run: run, has: function (a) { return !!A[a]; } };
+  return { run: run, has: function (a) { return !!A[a]; }, chainSteps: chainSteps, allStates: allStates };
 })();
 if (typeof module !== 'undefined') module.exports = GoalActions;

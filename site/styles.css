@@ -393,3 +393,51 @@ dialog form{display:flex;flex-direction:column;max-height:90vh}
   .cal-grid{display:none}.cal-list{display:block}
   .menu{position:fixed;left:12px!important;right:12px;top:64px!important;min-width:0}
 }
+
+/* ---- states, confidential goals, approval chains, blockers */
+.stag{display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;letter-spacing:.03em;padding:1px 6px;border-radius:5px;background:var(--grey-bg);color:var(--grey-ink);margin-left:6px;vertical-align:1px}
+.tag.lock{gap:4px;background:#F4F4F5;color:#3F3F46;border:1px solid var(--line)}
+.lockic{color:var(--muted);vertical-align:-2px}
+.sdots{display:flex;flex-wrap:wrap;gap:6px;margin-top:-4px}
+.sd{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:2px 8px 2px 6px;background:var(--surface)}
+.sd i,.hd{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.stabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.stabs .chip.on .n{opacity:.8}
+.switch{display:flex!important;align-items:center;gap:8px;font-weight:600;color:var(--ink-2)!important;margin-bottom:4px}
+.switch .knob{width:28px;height:16px;border-radius:999px;background:#D4D4D8;position:relative;flex:none;transition:background .2s var(--ease)}
+.switch .knob::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .2s var(--ease)}
+.switch.on{color:var(--accent-ink)!important}
+.switch.on .knob{background:var(--accent)}
+.switch.on .knob::after{transform:translateX(12px)}
+.check{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-size:13.5px}
+.check input{margin-top:3px;width:auto;accent-color:var(--accent)}
+.check small,.howseg small{display:block;color:var(--muted);font-size:12.5px;font-weight:400;margin-top:1px}
+.st-dates{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.st-dates label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
+.st-dates label span{flex:1;min-width:0}
+.st-dates input{width:150px!important;flex:none}
+.howseg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.howseg label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-size:13.5px;transition:all .15s}
+.howseg label:has(input:checked){border-color:#A5B4FC;background:var(--accent-soft)}
+.howseg input{margin-top:3px;width:auto;accent-color:var(--accent)}
+.reprow.ps3{grid-template-columns:140px minmax(0,1fr) 160px}
+.psl{font-size:13.5px;font-weight:600}
+.pickchips.one input:checked+span{background:var(--ink);border-color:var(--ink);color:#fff}
+.chain{display:flex;flex-direction:column;gap:8px}
+.chain-step{display:grid;grid-template-columns:170px minmax(0,1fr) 160px;gap:8px;align-items:center;transition:opacity .15s}
+.chain-step.off .cell{opacity:.35;pointer-events:none}
+.chain-step .inc{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}
+.chain-step .inc input{width:auto;accent-color:var(--accent)}
+.chain-step .n{width:20px;height:20px;border-radius:50%;background:var(--violet-bg);color:var(--violet-ink);font-size:11px;font-weight:700;display:grid;place-items:center}
+.chain-step.off .n{background:var(--grey-bg);color:var(--grey-ink)}
+.chain-step.off b{color:var(--muted);text-decoration:line-through}
+.bfacts{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:10px;font-size:13px}
+.bfacts span{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+.esc{display:flex;align-items:center;gap:6px;margin-top:10px;font-weight:600;font-size:13px}
+@media (max-width:860px){
+  .howseg{grid-template-columns:1fr}
+  .reprow.ps3,.chain-step{grid-template-columns:1fr 1fr}
+  .reprow.ps3 .psl,.chain-step .inc{grid-column:1/-1}
+}
+#stBox,#repBox,#stTargets,#chainGoal{display:flex;flex-direction:column;gap:14px}
+#stBox:empty,#repBox:empty,#stTargets:empty,#chainGoal:empty{display:none}

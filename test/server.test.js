@@ -11,12 +11,16 @@ function fakeSheet(name) {
       setValues(v) { v.forEach((row, i) => row.forEach((x, j) => { s.data[r - 1 + i][c - 1 + j] = x; })); return rg; },
       setValue(v) { s.data[r - 1][c - 1] = v; return rg; },
       clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) s.data[r - 1 + i][c - 1 + j] = ''; return rg; },
+      getValues() { return s.data.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)); },
       setFontWeight() { return rg; }, setNumberFormat() { return rg; }
     };
     return rg;
   };
   s.getDataRange = () => ({ getValues: () => { const n = s.getLastRow(); const w = Math.max(0, ...s.data.map(r => r.length)); return s.data.slice(0, n).map(r => { const x = r.slice(); while (x.length < w) x.push(''); return x; }); } });
   s.setFrozenRows = n => { s.frozen = n; };
+  s.getLastColumn = () => Math.max(0, ...s.data.map(r => { let n = 0; r.forEach((v, i) => { if (v !== '' && v !== null) n = i + 1; }); return n; }));
+  s.clearContents = () => { s.data = []; return s; };
+  s.appendRow = row => { const n = s.getLastRow(); ensure(n + 1, row.length); row.forEach((v, j) => { s.data[n][j] = v; }); return s; };
   return s;
 }
 function makeEnv() {
@@ -52,7 +56,7 @@ assert.strictEqual(ctx.setup(), 'Setup done');
 vm.runInContext("VIEW_CODE = 'change-me-view'; EDIT_PASSCODE = 'change-me-edit';", ctx);
 assert.strictEqual(ctx.setup(), 'Setup done', 'rerun with blanked codes keeps stored ones');
 assert.ok(!sheets.Sheet1, 'blank Sheet1 removed');
-assert.deepStrictEqual(Object.keys(sheets).sort(), ['Goals', 'Milestones', 'Settings', 'Tasks', 'Teams & People', 'Updates']);
+assert.deepStrictEqual(Object.keys(sheets).sort(), ['Goal states', 'Goals', 'Milestones', 'Settings', 'Tasks', 'Teams & People', 'Updates']);
 const get = code => JSON.parse(ctx.doGet({ parameter: { code } }).text);
 const post = (action, data, passcode = 'edit-goals') => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ passcode, who: 'Dinesh Y.', action, data }) } }).text);
 const L = require('../site/logic.js');
@@ -60,6 +64,9 @@ const computed = r => L.compute(r.data, r.data.today);
 assert.strictEqual(get('nope').error, 'wrong-view-code');
 assert.strictEqual(get('see-goals').ok, true);
 assert.strictEqual(get('see-goals').data.settings.areas.length, 7);
+assert.deepStrictEqual(get('see-goals').data.settings.approvalChain, ['Head office', 'Business Head', 'Finance']);
+assert.deepStrictEqual(get('see-goals').data.settings.escalateDays, [1, 3]);
+assert.strictEqual(get('see-goals').data.settings.states.length, 10);
 assert.strictEqual(post('checkPasscode', {}, 'bad').error, 'wrong-passcode');
 assert.strictEqual(post('checkPasscode', {}).ok, true);
 
@@ -126,4 +133,78 @@ assert.strictEqual(post('nonsense', {}).error, 'Unknown action');
 // a fresh read gives the same records back
 const again = get('see-goals').data;
 assert.strictEqual(again.tasks.length, r.data.tasks.length); assert.deepStrictEqual(again.tasks.find(t => t.id === order).dependsOn, [appr]);
+
+// ---- States: one goal, a date per state
+r = post('addGoal', { title: 'Open regional warehouses', owner: 'Sunil P.', states: ['Punjab', 'Haryana'], stateTargets: { Punjab: '2027-06-30', Haryana: '2027-05-31' } });
+assert.ok(r.ok, r.error); const W = r.result;
+assert.strictEqual(r.data.goals.find(g => g.id === W).target, '2027-06-30', 'overall target is the latest state date');
+assert.strictEqual(r.data.goalStates.filter(x => x.goal === W).length, 2);
+assert.match(post('addGoal', { title: 'X', owner: 'Sunil P.', states: ['Goa'], stateTargets: { Goa: '2027-01-01' } }).error, /not on the list of states/);
+assert.match(post('addTask', { goal: W, title: 'X', owner: 'Ravi K.', due: '2027-04-01', states: ['Gujarat'] }).error, /not one of this goal's states/);
+// done once for all
+r = post('addTask', { goal: W, title: 'Pick a warehouse design', owner: 'Ravi K.', due: '2027-03-25', states: ['Punjab', 'Haryana'] }); assert.ok(r.ok, r.error);
+assert.deepStrictEqual(r.data.tasks.find(t => t.id === r.result).states, [], 'all states stored as empty');
+// repeat for each state
+r = post('addTask', { goal: W, title: 'Sign the lease', repeat: true, perState: [{ state: 'Punjab', owner: 'Ravi K.', due: '2027-05-01' }, { state: 'Haryana', owner: 'Sunil P.', due: '2027-04-10' }] });
+assert.ok(r.ok, r.error);
+let lease = r.data.tasks.filter(t => t.title === 'Sign the lease');
+assert.strictEqual(lease.length, 2); assert.ok(lease[0].group && lease[0].group === lease[1].group);
+assert.deepStrictEqual(lease.map(t => t.states[0]), ['Punjab', 'Haryana']);
+r = post('updateTask', { id: lease[0].id, title: 'Sign the warehouse lease', renameGroup: true }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.tasks.filter(t => t.title === 'Sign the warehouse lease').length, 2, 'rename all copies');
+c = computed(r); const wg = c.goals.find(g => g.id === W);
+assert.strictEqual(wg.byState.Haryana.target, '2027-05-31'); assert.strictEqual(wg.byState.Haryana.total, 2); assert.strictEqual(wg.byState.Punjab.total, 2);
+// Goal states auto columns
+const gsH = sheets['Goal states'].data[0]; assert.ok(sheets['Goal states'].data.slice(1).every(x => x[gsH.indexOf('Health')]));
+
+// ---- Approval chain: request -> Head office -> Business Head -> Finance (Business Head left out)
+r = post('addTask', { goal: W, title: 'Prepare the lease proposal', owner: 'Ravi K.', due: '2027-03-22' }); const reqId = r.result;
+r = post('addApprovalChain', { goal: W, subject: 'Warehouse lease', requestId: reqId, steps: [
+  { label: 'Head office', owner: 'Meera S.', ownerTeam: 'Head office', due: '2027-03-26' },
+  { label: 'Business Head', owner: 'Arjun M.', due: '2027-03-28', include: false },
+  { label: 'Finance', owner: 'Priya N.', ownerTeam: 'Finance', due: '2027-03-30' }] });
+assert.ok(r.ok, r.error);
+let chain = r.data.tasks.filter(t => /approval: Warehouse lease/.test(t.title));
+assert.deepStrictEqual(chain.map(t => t.title), ['Head office approval: Warehouse lease', 'Finance approval: Warehouse lease']);
+assert.deepStrictEqual(chain.map(t => t.status), ['Not started', 'Not started']);
+assert.deepStrictEqual(chain[0].dependsOn, [reqId]); assert.deepStrictEqual(chain[1].dependsOn, [chain[0].id]);
+assert.match(post('addApprovalChain', { goal: W, subject: 'X', steps: [{ label: 'Finance', include: false }] }).error, /at least one/);
+// request done -> HO waiting
+r = post('updateStatus', { id: reqId, status: 'Done' }); assert.strictEqual(r.data.tasks.find(t => t.id === chain[0].id).status, 'Waiting');
+// HO approves -> Finance waiting
+r = post('updateStatus', { id: chain[0].id, status: 'Approved' }); assert.strictEqual(r.data.tasks.find(t => t.id === chain[1].id).status, 'Waiting');
+// Finance sends back -> request reopened with the reason
+r = post('updateStatus', { id: chain[1].id, status: 'Sent back', delayReason: 'Rent is above budget' }); assert.ok(r.ok, r.error);
+let req = r.data.tasks.find(t => t.id === reqId);
+assert.strictEqual(req.status, 'In progress'); assert.strictEqual(req.doneOn, ''); assert.match(req.delayReason, /Sent back by Priya N\.: Rent is above budget/);
+// resubmit -> Finance waiting again, HO stays approved
+r = post('updateStatus', { id: reqId, status: 'Done' });
+assert.strictEqual(r.data.tasks.find(t => t.id === chain[1].id).status, 'Waiting');
+assert.strictEqual(r.data.tasks.find(t => t.id === chain[0].id).status, 'Approved');
+assert.strictEqual(r.data.tasks.find(t => t.id === reqId).delayReason, '');
+
+// ---- Blockers with escalation
+r = post('addPerson', { person: 'Arjun M.', team: 'Business Head' });
+assert.match(post('updateStatus', { id: lease[1].id, status: 'Blocked', delayReason: 'x', blockerType: 'Bad' }).error, /kind of blocker/);
+r = post('updateStatus', { id: lease[1].id, status: 'Blocked', delayReason: 'Landlord has not replied', blockerType: 'External party', clearBy: 'Sunil P.', clearDate: '2027-03-21' }); assert.ok(r.ok, r.error);
+let bt = r.data.tasks.find(t => t.id === lease[1].id); assert.strictEqual(bt.blockerType, 'External party'); assert.strictEqual(bt.clearDate, '2027-03-21');
+const esc = (since, today) => L.compute({ ...r.data, tasks: r.data.tasks.map(t => t.id === bt.id ? { ...t, statusSince: since } : t) }, today).tasks.find(t => t.id === bt.id);
+assert.strictEqual(esc('2027-03-19', '2027-03-19').escalationLevel, 0);
+assert.strictEqual(esc('2027-03-19', '2027-03-20').escalatedTo, 'Sunil P.', 'goal owner after 1 day');
+assert.strictEqual(esc('2027-03-19', '2027-03-22').escalatedTo, 'Arjun M.', 'Business Head after 3 days');
+assert.strictEqual(esc('2027-03-19', '2027-03-23').clearOverdueBy, 2);
+r = post('updateStatus', { id: bt.id, status: 'In progress', note: 'Landlord signed' }); bt = r.data.tasks.find(t => t.id === bt.id);
+assert.strictEqual(bt.blockerType, ''); assert.strictEqual(bt.clearDate, ''); assert.match(r.data.updates[r.data.updates.length - 1].text, /^Unblocked/);
+
+// ---- Confidential goals never reach view-code-only users
+r = post('updateGoal', { id: W, confidential: true }); assert.ok(r.ok, r.error);
+assert.strictEqual(sheets.Goals.data.find(x => x[0] === W)[sheets.Goals.data[0].indexOf('Confidential')], 'Yes');
+let seen = get('see-goals').data;
+assert.ok(!seen.goals.some(g => g.id === W)); assert.ok(!seen.tasks.some(t => t.goal === W)); assert.ok(!seen.goalStates.some(x => x.goal === W));
+assert.ok(!seen.milestones.some(x => x.goal === W)); assert.ok(!seen.updates.some(x => x.goal === W));
+const full = JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', pass: 'edit-goals' } }).text).data;
+assert.ok(full.goals.some(g => g.id === W && g.confidential === true));
+assert.ok(!JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', pass: 'wrong' } }).text).data.goals.some(g => g.id === W));
+// setup again keeps everything
+ctx.setup(); assert.strictEqual(get('see-goals').data.tasks.length, seen.tasks.length);
 console.log('server: all checks pass');

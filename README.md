@@ -4,7 +4,7 @@ Live site: https://din8shh.github.io/OpsCal/
 
 A tracker for the business goals of the year. Each **goal** has a target date and is planned backwards into **milestones**, and each milestone into **tasks**. An **approval** is a task whose owner is the approver, so sign-off chains show up as real steps.
 
-- **Data** lives in a Google Sheet (tabs: Goals, Milestones, Tasks, Updates, Teams & People, Settings).
+- **Data** lives in a Google Sheet (tabs: Goals, Goal states, Milestones, Tasks, Updates, Teams & People, Settings).
 - **Service**: a small Google Apps Script web app attached to the Sheet. It hands the records to the website and saves changes. Saving needs the edit passcode.
 - **Website**: static files in `site/`, published to GitHub Pages by `.github/workflows/pages.yml` on every push to `main`. The site asks for a view code once per device.
 - The website shows a change straight away, then saves it to the Sheet. Anyone can click **New** or **Add task**; the first time they save, the site asks for the edit passcode and their name, and remembers both on that device.
@@ -27,6 +27,8 @@ Until the service address is filled in, the website runs in **demo mode** with s
 
 To change a code later: open Apps Script, put the new code in the constant, run **setup** again.
 
+Upgrading from an earlier version: paste the new `Code.gs`, run **setup** again (it adds the new tab, columns and settings and keeps your rows), then deploy a new version.
+
 After editing `Code.gs` in a later version, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
 
 ## How the rules work
@@ -43,6 +45,10 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 - Only *Not started* tasks can be deleted. A goal with started work cannot be deleted: mark it Dropped instead.
 - Every change is written to the **Updates** tab with who made it and when. People can also post notes.
 - A new person typed as an owner is added to Teams & People with their team.
+- **States**: a goal covers one or more states (list on the Settings tab), each with its own target date on the *Goal states* tab. The goal's target is the latest of them, and the goal is only as healthy as its worst state. A milestone or task with no states listed applies to all of the goal's states. A task "repeated in each state" becomes linked copies (same *Repeat group*), one per state, each with its own owner, date and status.
+- **Confidential goals**: people who open the site with the view code never receive them, or their milestones, tasks and updates. They load once someone enters the edit passcode. The *Presenting* switch hides them on one screen for calls.
+- **Approval chains**: Head office, then Business Head, then Finance by default (Settings: *Approval chain*); any step can be left out. Each step waits for the one before it, and the first can wait for a request task. When a step is *Sent back*, the request reopens with the reason; when the request is marked done again, the same approver is waiting again.
+- **Blockers** record the kind (internal team, external party, decision needed, money or budget), who has to clear it and when. A blocker is escalated to the goal owner after 1 day and to the Business Head after 3 days (Settings: *Escalate blockers after (days)*), and flagged once it is past its expected clear date.
 
 ## Repository
 

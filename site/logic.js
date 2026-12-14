@@ -18,18 +18,31 @@ var GoalLogic = (function () {
   function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
   function list(v) { return (Array.isArray(v) ? v : String(v || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean); }
 
+  var DEFAULT_STATES = ['Haryana', 'Uttar Pradesh', 'Punjab', 'Madhya Pradesh', 'Rajasthan', 'Telangana', 'Gujarat', 'Maharashtra', 'Karnataka', 'Head office'];
+  var STATE_CODES = { 'Haryana': 'HR', 'Uttar Pradesh': 'UP', 'Punjab': 'PB', 'Madhya Pradesh': 'MP', 'Rajasthan': 'RJ', 'Telangana': 'TG', 'Gujarat': 'GJ', 'Maharashtra': 'MH', 'Karnataka': 'KA', 'Head office': 'HO' };
+  function stateCode(s) { return STATE_CODES[s] || String(s || '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').toUpperCase().slice(0, 3); }
+  function yes(v) { return v === true || /^(yes|true|1)$/i.test(String(v || '').trim()); }
+  var HEALTH_RANK = { 'Off track': 0, 'At risk': 1, 'On track': 2 };
+
   function compute(data, today) {
     var st = data.settings || {};
     var dueSoon = Number(st.dueSoonDays) || 7;
     var approvalWait = Number(st.approvalWaitDays) || 3;
+    var escDays = list(st.escalateDays && st.escalateDays.length ? st.escalateDays : [1, 3]).map(Number);
     var people = (data.people || []).map(copy);
     var teamOf = {}; people.forEach(function (p) { teamOf[p.person] = p.team; });
+    var head = people.filter(function (p) { return p.team === 'Business Head' && p.active !== false; })[0];
+    var rawGoal = {}; (data.goals || []).forEach(function (g) { rawGoal[g.id] = g; });
+    function goalStatesOf(id) { return rawGoal[id] ? list(rawGoal[id].states) : []; }
     var byId = {};
     var tasks = (data.tasks || []).map(function (t) {
       var c = copy(t);
       c.type = c.type === 'Approval' ? 'Approval' : 'Task';
       c.dependsOn = list(t.dependsOn);
       c.supportingTeams = list(t.supportingTeams);
+      c.states = list(t.states);
+      c.statesEff = c.states.length ? c.states : goalStatesOf(c.goal);
+      c.group = c.group || '';
       c.milestone = c.milestone || '';
       c.team = teamOf[c.owner] || c.team || '';
       byId[c.id] = c; return c;
@@ -48,6 +61,14 @@ var GoalLogic = (function () {
       t.pending = !open ? '' : t.overdueBy > 0 ? 'Overdue' : (dl && t.daysLeft <= dueSoon) ? 'Due soon' : '';
       t.waitingOn = open ? t.dependsOn.map(function (id) { return byId[id]; }).filter(function (d) { return d && !isDone(d); }).map(function (d) { return d.id; }) : [];
       t.dependents = [];
+      // Blockers: escalate to the goal owner, then to the Business Head
+      t.escalatedTo = ''; t.escalationLevel = 0; t.clearOverdueBy = 0;
+      if (t.status === 'Blocked') {
+        var owner = rawGoal[t.goal] ? rawGoal[t.goal].owner : '';
+        if (head && t.statusDays !== null && t.statusDays >= (escDays[1] || 3)) { t.escalatedTo = head.person; t.escalationLevel = 2; }
+        else if (owner && t.statusDays !== null && t.statusDays >= (escDays[0] || 1)) { t.escalatedTo = owner; t.escalationLevel = 1; }
+        if (t.clearDate && diff(today, t.clearDate) > 0) t.clearOverdueBy = diff(today, t.clearDate);
+      }
     });
     tasks.forEach(function (t) { t.dependsOn.forEach(function (id) { if (byId[id]) byId[id].dependents.push(t.id); }); });
     tasks.forEach(function (t) {
@@ -62,6 +83,8 @@ var GoalLogic = (function () {
     // ---- milestones
     var milestones = (data.milestones || []).map(function (m) {
       var c = copy(m);
+      c.states = list(m.states);
+      c.statesEff = c.states.length ? c.states : goalStatesOf(c.goal);
       var mt = tasks.filter(function (t) { return t.milestone === m.id; });
       var open = mt.filter(function (t) { return !t.done; });
       c.total = mt.length; c.doneCount = mt.length - open.length;
@@ -75,22 +98,56 @@ var GoalLogic = (function () {
       return c;
     });
 
+    // How one goal (or one state of it) stands against a target date
+    function stats(gt, gm, target, active) {
+      var o = {}, open = gt.filter(function (t) { return !t.done; });
+      o.total = gt.length; o.doneCount = gt.length - open.length;
+      o.pct = gt.length ? Math.round(o.doneCount / gt.length * 100) : 0;
+      o.progress = o.doneCount + ' of ' + o.total + ' tasks done';
+      o.milestonesTotal = gm.length; o.milestonesDone = gm.filter(function (m) { return m.done; }).length;
+      o.target = target || '';
+      o.daysLeft = target ? diff(target, today) : null;
+      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) { return m.forecast; });
+      o.plannedFinish = (open.length || openMs.length) ? maxDate(open.map(deadline).concat(openMs)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
+      o.daysToSpare = (target && o.plannedFinish) ? diff(target, o.plannedFinish) : null;
+      // Holding things up: the open task in the worst trouble. Blocked and sent back count most.
+      var ranked = open.map(function (t) {
+        var late = Math.max(t.overdueBy, t.delayedBy);
+        var stuck = t.status === 'Blocked' || t.status === 'Sent back';
+        return { t: t, score: late + (stuck ? 1000 : 0) + (t.critical ? 0.5 : 0) + t.unblocks / 100, hit: late > 0 || stuck };
+      }).filter(function (x) { return x.hit; }).sort(function (a, b) { return b.score - a.score; });
+      var hold = ranked.length ? ranked[0].t : null;
+      o.holdupId = hold ? hold.id : ''; o.holdup = hold ? hold.title : ''; o.holdupWhy = hold ? hold.lateText : ''; o.holdupWaiting = hold ? hold.unblocks : 0;
+      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.delayedBy > 0 || t.status === 'Delayed' || t.status === 'Blocked' || t.status === 'Sent back'; });
+      if (!active) o.health = '';
+      else if (o.daysToSpare !== null && o.daysToSpare < 0) o.health = 'Off track';
+      else if (target && diff(today, target) > 0 && (open.length || openMs.length)) o.health = 'Off track';
+      else if (trouble) o.health = 'At risk';
+      else o.health = 'On track';
+      // Next step: the earliest open deadline, critical path first on a tie
+      var next = open.slice().sort(function (a, b) { return deadline(a) < deadline(b) ? -1 : deadline(a) > deadline(b) ? 1 : (a.critical ? 0 : 1) - (b.critical ? 0 : 1); })[0];
+      o.nextTaskId = next ? next.id : '';
+      var nm = gm.filter(function (m) { return !m.done; }).sort(function (a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; })[0];
+      o.nextMilestoneId = nm ? nm.id : '';
+      return o;
+    }
+
     // ---- goals
+    var gsRows = data.goalStates || [];
     var goals = (data.goals || []).map(function (g) {
       var c = copy(g);
       c.priority = c.priority || 'Medium';
-      var gt = tasks.filter(function (t) { return t.goal === g.id; });
-      var open = gt.filter(function (t) { return !t.done; });
-      var gm = milestones.filter(function (m) { return m.goal === g.id; });
+      c.confidential = yes(g.confidential);
+      c.states = list(g.states);
       c.ownerTeam = teamOf[g.owner] || '';
-      c.total = gt.length; c.doneCount = gt.length - open.length;
-      c.pct = gt.length ? Math.round(c.doneCount / gt.length * 100) : 0;
-      c.progress = c.doneCount + ' of ' + c.total + ' tasks done';
-      c.milestonesTotal = gm.length; c.milestonesDone = gm.filter(function (m) { return m.done; }).length;
-      c.daysLeft = g.target ? diff(g.target, today) : null;
-      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) { return m.forecast; });
-      c.plannedFinish = (open.length || openMs.length) ? maxDate(open.map(deadline).concat(openMs)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
-      c.daysToSpare = (g.target && c.plannedFinish) ? diff(g.target, c.plannedFinish) : null;
+      c.stateTargets = {};
+      c.states.forEach(function (s) {
+        var row = gsRows.filter(function (r) { return r.goal === g.id && r.state === s; })[0];
+        c.stateTargets[s] = (row && row.target) || g.target || '';
+      });
+      if (c.states.length) c.target = maxDate(c.states.map(function (s) { return c.stateTargets[s]; })) || g.target;
+      var gt = tasks.filter(function (t) { return t.goal === g.id; });
+      var gm = milestones.filter(function (m) { return m.goal === g.id; });
       c.start = gt.map(function (t) { return t.start || t.due; }).filter(Boolean).sort()[0] || '';
 
       // Critical path: from the last-finishing task, walk back along the latest-finishing dependency
@@ -108,30 +165,17 @@ var GoalLogic = (function () {
       gt.forEach(function (t) { t.critical = crit.indexOf(t.id) >= 0; });
       c.criticalPath = crit;
 
-      // Holding things up: the open task in the worst trouble. Blocked and sent back count most.
-      var ranked = open.map(function (t) {
-        var late = Math.max(t.overdueBy, t.delayedBy);
-        var stuck = t.status === 'Blocked' || t.status === 'Sent back';
-        return { t: t, score: late + (stuck ? 1000 : 0) + (t.critical ? 0.5 : 0) + t.unblocks / 100, hit: late > 0 || stuck };
-      }).filter(function (x) { return x.hit; }).sort(function (a, b) { return b.score - a.score; });
-      var hold = ranked.length ? ranked[0].t : null;
-      c.holdupId = hold ? hold.id : '';
-      c.holdup = hold ? hold.title : '';
-      c.holdupWhy = hold ? hold.lateText : '';
-      c.holdupWaiting = hold ? hold.unblocks : 0;
-
-      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.delayedBy > 0 || t.status === 'Delayed' || t.status === 'Blocked' || t.status === 'Sent back'; });
-      if (g.state && g.state !== 'Active') c.health = g.state;
-      else if (c.daysToSpare !== null && c.daysToSpare < 0) c.health = 'Off track';
-      else if (g.target && diff(today, g.target) > 0 && open.length) c.health = 'Off track';
-      else if (trouble) c.health = 'At risk';
-      else c.health = 'On track';
-
-      // Next step: the earliest open deadline, critical path first on a tie
-      var next = open.slice().sort(function (a, b) { return deadline(a) < deadline(b) ? -1 : deadline(a) > deadline(b) ? 1 : (a.critical ? 0 : 1) - (b.critical ? 0 : 1); })[0];
-      c.nextTaskId = next ? next.id : '';
-      var nm = gm.filter(function (m) { return !m.done; }).sort(function (a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; })[0];
-      c.nextMilestoneId = nm ? nm.id : '';
+      var active = !g.state || g.state === 'Active';
+      var all = stats(gt, gm, c.target, active);
+      for (var k in all) c[k] = all[k];
+      // each state against its own date; the goal is as bad as its worst state
+      c.byState = {};
+      c.states.forEach(function (s) {
+        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active);
+        o.state = s; c.byState[s] = o;
+        if (active && HEALTH_RANK[o.health] < HEALTH_RANK[c.health]) c.health = o.health;
+      });
+      if (!active) c.health = g.state;
       return c;
     });
 
@@ -149,7 +193,10 @@ var GoalLogic = (function () {
   // Why a task needs attention, as a short badge, a reason and a rank (lower = more urgent). Null when fine.
   function attention(t, approvalWait) {
     if (t.done) return null;
-    if (t.status === 'Blocked') return { rank: 0, badge: 'Blocked', tone: 'red', why: t.delayReason || 'Blocked' };
+    if (t.status === 'Blocked') {
+      var extra = [t.clearOverdueBy ? 'should have cleared ' + days(t.clearOverdueBy) + ' ago' : '', t.escalatedTo ? 'escalated to ' + t.escalatedTo : ''].filter(Boolean).join(', ');
+      return { rank: 0, badge: 'Blocked', tone: 'red', why: (t.delayReason || 'Blocked') + (extra ? ' · ' + extra.charAt(0).toUpperCase() + extra.slice(1) : '') };
+    }
     if (t.status === 'Sent back') return { rank: 0, badge: 'Sent back', tone: 'red', why: t.delayReason || 'Approval sent back' };
     var waiting = t.type === 'Approval' && t.status === 'Waiting' && t.statusDays !== null ? 'Waiting on ' + (t.owner || 'the approver') + ' for ' + days(t.statusDays) : '';
     if (t.overdueBy > 0) return { rank: 1, badge: days(t.overdueBy) + ' late', tone: 'amber', why: waiting ? waiting + ', ' + days(t.overdueBy) + ' past due' : 'Overdue by ' + days(t.overdueBy) };
@@ -167,7 +214,7 @@ var GoalLogic = (function () {
     return '';
   }
 
-  return { compute: compute, diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, list: list,
+  return { compute: compute, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, list: list,
     TASK_STATUSES: TASK_STATUSES, APPROVAL_STATUSES: APPROVAL_STATUSES, GOAL_STATES: GOAL_STATES, PRIORITIES: PRIORITIES };
 })();
 if (typeof module !== 'undefined') module.exports = GoalLogic;
