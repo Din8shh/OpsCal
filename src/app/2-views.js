@@ -10,9 +10,23 @@ function say(g) {
   if (g.state === 'Achieved') return { ic: 'check', t: 'Achieved' };
   if (g.state !== 'Active') return { ic: 'clock', t: g.state };
   if (g.health === 'Off track') return { ic: 'alert', t: g.daysLeft < 0 ? 'Target passed ' + plural(-g.daysLeft, 'day') + ' ago' : g.daysToSpare < 0 ? 'Forecast ' + plural(-g.daysToSpare, 'day') + ' late' : 'Off track' };
-  if (g.health === 'At risk') return { ic: 'alert', t: g.holdup ? g.holdup + ': ' + String(g.holdupWhy || '').toLowerCase() : 'Some work is slipping' };
+  if (g.health === 'At risk') { const lm = g.holdup ? null : lateMs(g); return { ic: 'alert', t: g.holdup ? g.holdup + ': ' + String(g.holdupWhy || '').toLowerCase() : lm ? lm.m.title + ' ' + lm.why : 'Some work is slipping' }; }
   if (!g.total) return { ic: 'plus', t: 'No tasks yet. Plan it next' };
   return { ic: 'check', t: g.daysToSpare > 0 ? plural(g.daysToSpare, 'day') + ' to spare' : 'Right on time' };
+}
+// At risk with nothing overdue or blocked means a milestone is late: say which one and what pushes it out
+function lateMs(g) {
+  const st = S.stateSel[g.id];
+  const m = D.milestones.filter(x => x.goal === g.id && x.late && (!st || !x.statesEff || x.statesEff.indexOf(st) >= 0)).sort(byKey(x => x.due || '9'))[0];
+  return m ? { m, why: msLateWhy(m) } : null;
+}
+// here = said under the milestone itself, so it need not repeat its name and date
+function msLateWhy(m, here) {
+  const open = D.tasks.filter(t => t.milestone === m.id && !t.done && !t.cancelled).sort(byKey(t => t.currentDeadline || ''));
+  const last = open[open.length - 1];
+  if (last && m.forecast > m.due) return here ? last.title + ' is due ' + fmt(last.currentDeadline) + ', after this milestone\'s date' : 'finishes after its date (' + fmt(m.due) + '): ' + last.title + ' is due ' + fmt(last.currentDeadline);
+  if (!m.total) return here ? 'its date has passed and it has no tasks yet' : 'was due ' + fmt(m.due) + ' and has no tasks yet';
+  return here ? 'its date has passed' : 'was due ' + fmt(m.due) + ' and is not reached yet';
 }
 function chainOf(t) {
   if (t.type !== 'Approval') return null;
@@ -165,7 +179,7 @@ function brief(goals) {
   const need = off.length + risk.length;
   const head = !goals.length ? 'No goals in motion yet.' : need ? word(need) + ' goal' + (need === 1 ? ' needs' : 's need') + ' you today.' : 'Every goal is on pace.';
   const lines = off.map(g => '<b>' + esc(g.title) + '</b> ' + (g.daysLeft < 0 ? 'is past its target by ' + plural(-g.daysLeft, 'day') : g.daysToSpare < 0 ? 'is forecast ' + plural(-g.daysToSpare, 'day') + ' late' : 'is off track') + '.')
-    .concat(risk.map(g => '<b>' + esc(g.title) + '</b> is held up by ' + esc(String(g.holdup || 'slipping work').toLowerCase()) + '.'));
+    .concat(risk.map(g => { const lm = g.holdup ? null : lateMs(g); return '<b>' + esc(g.title) + '</b> ' + (g.holdup ? 'is held up by ' + esc(g.holdup.toLowerCase()) : lm ? 'has a late milestone: ' + esc(lm.m.title) + ' ' + esc(lm.why) : 'has work slipping') + '.'; }));
   const others = goals.length - need;
   if (need && others > 0) lines.push(word(others) + ' other' + (others === 1 ? ' is' : 's are') + ' on pace.');
   if (!goals.length) lines.push('Start from the finish line: name the outcome and its date, then plan backwards.');
@@ -307,7 +321,7 @@ function chapter(m, i, list) {
     else { seen[t.id] = 1; rows.push(row(t)); }
   });
   const mm = m.id && M.m[m.id];
-  return '<section class="card chap' + (isDone ? ' done' : '') + '" id="ms-' + esc(m.id) + '"><div class="ch"><span class="no">' + (isDone ? icon('check', 14, ' stroke-width="2.6"') : i + 1) + '</span><div><h3>' + esc(m.title) + '</h3>' + (m.due ? '<div class="by">' + (isDone ? 'Reached' : 'by ' + fmt(m.due) + ' · ' + dueWords(L.diff(m.due, S.today))) + (mm && mm.link ? ' · ' + fileLink(mm.link, 'File') : '') + '</div>' : '') + '</div>' +
+  return '<section class="card chap' + (isDone ? ' done' : '') + '" id="ms-' + esc(m.id) + '"><div class="ch"><span class="no">' + (isDone ? icon('check', 14, ' stroke-width="2.6"') : i + 1) + '</span><div><h3>' + esc(m.title) + '</h3>' + (m.due ? '<div class="by">' + (isDone ? 'Reached' : 'by ' + fmt(m.due) + ' · ' + dueWords(L.diff(m.due, S.today))) + (mm && mm.link ? ' · ' + fileLink(mm.link, 'File') : '') + '</div>' : '') + (mm && mm.late && !isDone ? '<div class="by tone-warn" style="color:var(--tone-ink)">' + icon('alert', 13) + ' Running late: ' + esc(msLateWhy(mm, true)) + '</div>' : '') + '</div>' +
     (m.id ? '<button class="icob" type="button" data-act="editms" data-ms="' + esc(m.id) + '" aria-label="Edit milestone ' + esc(m.title) + '" title="Edit milestone">' + icon('edit', 15) + '</button>' : '') +
     '<span class="pips" role="img" aria-label="' + done + ' of ' + live.length + ' done">' + live.map(t => '<i class="pip' + (t.done ? ' on' : t.lateText ? ' late' : '') + '"></i>').join('') + '</span>' +
     (m.id ? '<button class="addb" type="button" data-act="msbefore" data-ms="' + esc(m.id) + '" title="Add a milestone that has to land before this one">Add a step before</button>' : '') + '</div>' + rows.join('') +
