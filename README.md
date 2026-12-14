@@ -11,6 +11,24 @@ A tracker for the business goals of the year. Each **goal** has a target date an
 
 Until the service address is filled in, the website runs in **demo mode** with sample goals, so it can be tried safely.
 
+## The Pace design
+
+- Every goal is a **pace ring**: the thin outer ring is the time used from the goal's start date to its target (the dot is today), and the thick inner ring is the share of tasks done, coloured by health. When the inner ring keeps up with the outer one, the goal is on pace.
+- **Today** opens with a short written brief, the goals nearest their finish first, a timeline of the finish lines, *Who to nudge* (grouped by person) and the next 7 days. The **goal dock** under the top bar is on every page: keys 1 to 9 open a goal, and **Ctrl K** (or **Cmd K**, or **/**) jumps to any goal, task, milestone or person, or runs a command.
+- A **goal page** has the big ring, the journey line (milestones, today, the target flag and, when late, the forecast), *In the way* (the task holding it up), milestones as numbered chapters, and the story of updates.
+- **Work** lists what needs a nudge, what is due this week, all open work and what is done, with a filter by person and state. **Horizon** puts every goal on one time line with a 5-week agenda. **People** shows each team's load and the team directory, and is where people, teams and state heads are added.
+- **Nudge** writes a ready message for a person. Nothing is sent from the tracker: copy it, or open it in WhatsApp or email and send it yourself.
+- **Review** is a full-screen slide show for the weekly meeting. Confidential goals are always left out of it.
+- **New goal** opens a planner that asks one question at a time and plans milestones backwards from the target date, with a live preview.
+
+## Speed
+
+- The website keeps the last copy of the data on the device and draws it at once on the next visit, then asks the service only "anything new?". The answer is a few bytes when nothing changed.
+- The data request starts in `index.html`, before the scripts have loaded. The website is one script and one stylesheet.
+- The service keeps a ready copy of the data in Apps Script's cache, so most visits do not read the Sheet at all. Any save, a hand edit in the Sheet (an *onEdit* trigger) or the daily recalculation marks the copy as old.
+- A save writes only the rows that changed and sends the fresh copy back in the same reply.
+- The open website checks for changes every 3 minutes while it is on screen, and when someone comes back to the tab. **Refresh now** at the bottom reads the Sheet directly.
+
 ## One-time setup (about 10 minutes)
 
 1. **Open the Sheet** and choose **Extensions > Apps Script**.
@@ -27,7 +45,7 @@ Until the service address is filled in, the website runs in **demo mode** with s
 
 To change a code later: open Apps Script, put the new code in the constant, run **setup** again.
 
-Upgrading from an earlier version: paste the new `Code.gs`, run **setup** again (it adds the new tab, columns and settings and keeps your rows), then deploy a new version.
+Upgrading from an earlier version: paste the new `Code.gs`, run **setup** again (it adds the new tab, columns and settings and keeps your rows), then deploy a new version. The Pace version adds *Start date*, *Time used* and *Work done* to the Goals tab; existing goals start counting time from their earliest task.
 
 After editing `Code.gs` in a later version, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
 
@@ -48,7 +66,7 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 - If two people edit the same task, goal or milestone at once, only the fields each person changed are saved. If both changed the same field, the second person is told who changed it and asked to refresh.
 - Text is stored as plain text in the Sheet, so a title starting with "=" is never run as a formula and "1/4" never turns into a date.
 - *Your name* (asked when editing is unlocked) is typed by each person and not checked: the edit passcode is shared, so the name is only as reliable as the team.
-- The open website refreshes itself every 15 minutes and shows when it last did.
+- The open website checks for changes every 3 minutes while it is on screen, and shows when it last did.
 - **File links**: a goal, a milestone and a task can each have one *File link* (a Google Sheet, an Excel file on OneDrive or SharePoint, or any web address). It shows as an *Open file* link on the goal page, a file icon next to milestones and tasks, and under *Files* in a task's panel, which also lists its milestone's and goal's files. The link has to be shared in Google or Microsoft for people to open it; the tracker only stores the address.
 - Every change is written to the **Updates** tab with who made it and when. People can also post notes.
 - A new person typed as an owner is added to Teams & People with their team.
@@ -61,11 +79,12 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 
 | Path | What it is |
 | --- | --- |
-| `site/` | The website (no build step). `logic.js` holds the rules and `actions.js` the changes; both are shared with the service. |
+| `site/` | The website as published. `logic.js` holds the rules and `actions.js` the changes; both are shared with the service. `app.js` is generated. |
+| `src/app/` | The website's screens, in parts. Rebuild `site/app.js` after a change: `node tools/build-app.js` |
 | `apps-script/server.js` | The service source. |
 | `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
-| `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js` |
+| `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js`. `test/fake-gas.js` runs `Code.gs` against a pretend Sheet. |
 
 Run the site locally with `cd site && python3 -m http.server 8000`.
 

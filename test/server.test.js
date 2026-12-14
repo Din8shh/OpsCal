@@ -1,57 +1,8 @@
 // Runs Code.gs against a fake Google Sheet, to test setup, the API and the rules.
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const TODAY = process.env.TODAY || '2027-03-19';
-function fakeSheet(name) {
-  const s = { name, data: [], frozen: 0 };
-  const ensure = (r, c) => { while (s.data.length < r) s.data.push([]); s.data.forEach(row => { while (row.length < c) row.push(''); }); };
-  s.getLastRow = () => { let n = 0; s.data.forEach((r, i) => { if (r.some(v => v !== '' && v !== null)) n = i + 1; }); return n; };
-  s.getRange = (r, c, nr = 1, nc = 1) => {
-    ensure(r + nr - 1, c + nc - 1);
-    const rg = {
-      setValues(v) { v.forEach((row, i) => row.forEach((x, j) => { s.data[r - 1 + i][c - 1 + j] = x; })); return rg; },
-      setValue(v) { s.data[r - 1][c - 1] = v; return rg; },
-      clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) s.data[r - 1 + i][c - 1 + j] = ''; return rg; },
-      getValues() { return s.data.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)); },
-      setFontWeight() { return rg; }, setNumberFormat() { return rg; }
-    };
-    return rg;
-  };
-  s.getDataRange = () => ({ getValues: () => { const n = s.getLastRow(); const w = Math.max(0, ...s.data.map(r => r.length)); return s.data.slice(0, n).map(r => { const x = r.slice(); while (x.length < w) x.push(''); return x; }); } });
-  s.setFrozenRows = n => { s.frozen = n; };
-  s.getLastColumn = () => Math.max(0, ...s.data.map(r => { let n = 0; r.forEach((v, i) => { if (v !== '' && v !== null) n = i + 1; }); return n; }));
-  s.clearContents = () => { s.data = []; return s; };
-  s.appendRow = row => { const n = s.getLastRow(); ensure(n + 1, row.length); row.forEach((v, j) => { s.data[n][j] = v; }); return s; };
-  return s;
-}
-function makeEnv() {
-  const sheets = { Sheet1: fakeSheet('Sheet1') };
-  const props = {};
-  const triggers = [];
-  const cache = {};
-  const ss = {
-    getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = fakeSheet(n)),
-    getSheets: () => Object.values(sheets), deleteSheet: s => { delete sheets[s.name]; },
-    getSpreadsheetTimeZone: () => 'Asia/Kolkata'
-  };
-  const pad = n => String(n).padStart(2, '0');
-  const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, getActive: () => ss },
-    PropertiesService: { getScriptProperties: () => ({ setProperty: (k, v) => { props[k] = v; }, getProperty: k => props[k] ?? null }) },
-    CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; } }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger() {}, newTrigger: h => ({ timeBased: () => ({ everyDays: () => ({ atHour: () => ({ create: () => triggers.push({ getHandlerFunction: () => h }) }) }) }) }) },
-    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
-    Utilities: {
-      formatDate: (d, tz, f) => (d.__day ? d.__day : TODAY),
-      parseDate: (s) => { const d = vm.runInContext('new Date(' + JSON.stringify(s + 'T00:00:00Z') + ')', ctx); d.__day = s; return d; }
-    },
-    console
-  };
-  vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(__dirname + '/../apps-script/Code.gs', 'utf8'), ctx);
-  return { ctx, sheets, props };
-}
-const { ctx, sheets } = makeEnv();
+const { makeEnv } = require('./fake-gas.js');
+const { ctx, sheets, cache } = makeEnv(TODAY);
 assert.throws(() => ctx.setup(), /Change VIEW_CODE/, 'default codes refused');
 vm.runInContext("VIEW_CODE = 'see-goals'; EDIT_PASSCODE = 'edit-goals';", ctx);
 assert.strictEqual(ctx.setup(), 'Setup done');
@@ -258,6 +209,58 @@ assert.match(sheets.Settings.data.find(x => /^Last IDs/.test(x[0]))[1], /T-\d+/)
 // someone else's change is not overwritten
 r = post('updateTask', { id: after, title: 'Temp 3', _was: { title: 'Temp 2' } }); assert.ok(r.ok, r.error);
 assert.match(post('updateTask', { id: after, title: 'Temp 4', _was: { title: 'Temp 2' } }).error, /Dinesh Y\. changed this .*while you were editing/);
+// ---- Speed: version tags, cached answers, and only changed rows written
+const v1 = get('see-goals').v; assert.ok(v1, 'answers carry a version');
+const same = JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', v: v1 } }).text);
+assert.deepStrictEqual(same, { ok: true, same: true, v: v1 }, 'nothing changed: a tiny answer');
+const reads = () => Object.values(sheets).reduce((n, s) => n + (s.reads || 0), 0);
+let n0 = reads(); get('see-goals'); get('see-goals'); assert.strictEqual(reads(), n0, 'repeat reads come from the cache, not the Sheet');
+const fullV = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ passcode: 'edit-goals', action: 'load', v: v1 }) } }).text);
+assert.ok(fullV.ok && fullV.same, 'edit load can also answer "same"');
+// a change: new version, and the next reader gets it from the cache straight away
+const openTask = get('see-goals').data.tasks.find(t => t.status === 'Not started' && t.type === 'Task');
+const wBefore = {}; Object.keys(sheets).forEach(k => { wBefore[k] = sheets[k].writes || 0; });
+r = post('updateStatus', { id: openTask.id, status: 'In progress' }); assert.ok(r.ok, r.error);
+assert.notStrictEqual(r.v, v1, 'a change bumps the version');
+assert.ok((sheets.Tasks.writes - wBefore.Tasks) <= 3, 'one status change writes only a few task rows, not the whole tab (' + (sheets.Tasks.writes - wBefore.Tasks) + ')');
+assert.strictEqual(sheets.Updates.writes - wBefore.Updates, 1, 'one update row appended');
+assert.strictEqual(sheets['Teams & People'].writes - wBefore['Teams & People'], 0, 'untouched tabs are not written');
+n0 = reads(); const after1 = get('see-goals'); assert.strictEqual(reads(), n0, 'served from the cache after a change');
+assert.strictEqual(after1.v, r.v); assert.strictEqual(after1.data.tasks.find(t => t.id === openTask.id).status, 'In progress');
+// what was sent after the change is exactly what a fresh read gives
+const freshRead = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ passcode: 'edit-goals', action: 'load', fresh: true }) } }).text);
+assert.strictEqual(freshRead.v, r.v, 'a fresh read of an unchanged Sheet keeps the version');
+assert.deepStrictEqual(freshRead.data, r.data, 'the copy after a change equals a fresh read');
+// the visible copy in the cache never holds confidential goals
+assert.ok(!after1.data.goals.some(g => g.confidential), 'view-code copy has no confidential goals');
+// partial writes leave the Sheet exactly as a full rewrite would
+const snapSheets = () => JSON.stringify(Object.keys(sheets).sort().map(k => [k, sheets[k].data.map(row => row.map(x => x instanceof Object && x.__day ? x.__day : x))]));
+const partial = snapSheets();
+vm.runInContext('(function () { var db = load_(); fillAuto_(db); save_(db, true); })()', ctx);
+assert.strictEqual(snapSheets(), partial, 'row-by-row writes match a full rewrite');
+// someone edits the Sheet by hand: onEdit drops the saved copy
+const vBefore = get('see-goals').v; ctx.onEdit({}); assert.notStrictEqual(get('see-goals').v, vBefore, 'onEdit bumps the version');
+// a hand edit that onEdit missed: Refresh (fresh=1) finds it and gives everyone the new version
+const tRowIx = sheets.Tasks.data.findIndex(x => x[0] === openTask.id);
+sheets.Tasks.data[tRowIx][sheets.Tasks.data[0].indexOf('Remarks')] = 'typed in the Sheet';
+const stale = get('see-goals'); assert.notStrictEqual(stale.data.tasks.find(t => t.id === openTask.id).remarks, 'typed in the Sheet', 'cache still has the old copy');
+const healed = JSON.parse(ctx.doGet({ parameter: { code: 'see-goals', v: stale.v, fresh: '1' } }).text);
+assert.notStrictEqual(healed.v, stale.v, 'fresh read with a difference bumps the version');
+assert.strictEqual(healed.data.tasks.find(t => t.id === openTask.id).remarks, 'typed in the Sheet');
+assert.strictEqual(get('see-goals').v, healed.v, 'everyone gets the new version');
+// a new team is kept in Settings
+r = post('addTeam', { team: 'Legal' }); assert.ok(r.ok, r.error);
+assert.ok(r.data.settings.teams.includes('Legal'));
+assert.match(sheets.Settings.data.find(x => x[0] === 'Teams')[1], /Legal$/);
+assert.match(post('addTeam', { team: 'legal' }).error, /already a team/);
+assert.ok(get('see-goals').data.settings.teams.includes('Legal'), 'read back from the Sheet');
+// goals have a start date (the day they were planned) and the Sheet shows time used and work done
+r = post('addGoal', { title: 'Pace test goal', owner: 'Sunil P.', target: '2027-07-01' }); assert.ok(r.ok, r.error);
+const pg = r.data.goals.find(g => g.id === r.result); assert.strictEqual(pg.start, TODAY);
+const gh = sheets.Goals.data[0], prow = sheets.Goals.data.find(x => x[0] === r.result);
+assert.strictEqual(prow[gh.indexOf('Time used')], '0%'); assert.strictEqual(prow[gh.indexOf('Work done')], '');
+assert.match(post('updateGoal', { id: r.result, start: '2027-08-01' }).error, /start date is after the target/);
+r = post('addGoal', { title: 'Past target goal', owner: 'Sunil P.', target: '2027-01-01' }); assert.ok(r.ok, 'a past target still saves: ' + r.error);
 // 30 wrong passcodes in an hour lock editing, even with the right one
 for (let i = 0; i < 28; i++) post('checkPasscode', {}, 'guess' + i);
 assert.strictEqual(post('checkPasscode', {}).error, 'locked');

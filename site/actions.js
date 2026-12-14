@@ -128,6 +128,7 @@ var GoalActions = (function () {
     if (d.doneMeans !== undefined) g.doneMeans = str(d.doneMeans);
     if (d.link !== undefined) g.link = link(d.link);
     if (d.target !== undefined) g.target = date(d.target, 'Target date');
+    if (d.start !== undefined) g.start = date(d.start, 'Start date');
     if (d.confidential !== undefined) g.confidential = L.yes(d.confidential);
     if (d.states !== undefined) {
       var ok = allStates(db), ss = L.list(d.states);
@@ -149,6 +150,7 @@ var GoalActions = (function () {
       if (keep.length) g.target = keep.map(function (r) { return r.target; }).sort().pop();
     }
     if (!g.target) fail('Pick a target date.');
+    if (g.start && g.start > g.target) fail('The start date is after the target date.');
     if (d.owner !== undefined) { g.owner = canon(db, need(d.owner, 'Every goal needs an owner.')); person(db, g.owner, d.ownerTeam); }
     if (d.area !== undefined) { g.area = str(d.area); if (g.area && areas(db).indexOf(g.area) < 0) fail('Area should be one of: ' + areas(db).join(', ') + '.'); }
     if (d.priority !== undefined) { g.priority = str(d.priority) || 'Medium'; if (L.PRIORITIES.indexOf(g.priority) < 0) fail('Priority should be High, Medium or Low.'); }
@@ -208,8 +210,8 @@ var GoalActions = (function () {
 
     // A goal, optionally with its milestones and first tasks, in one go (the "Create goal" steps).
     addGoal: function (db, d, ctx) {
-      var g = { id: nextId(db, db.goals, 'G-', 2), title: '', doneMeans: '', link: '', target: '', owner: '', area: '', priority: 'Medium', state: 'Active', confidential: false, states: [], lastUpdated: ctx.today };
-      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, link: d.link || '', target: d.target || '', owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium',
+      var g = { id: nextId(db, db.goals, 'G-', 2), title: '', doneMeans: '', link: '', start: ctx.today, target: '', owner: '', area: '', priority: 'Medium', state: 'Active', confidential: false, states: [], lastUpdated: ctx.today };
+      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, link: d.link || '', start: d.start || (d.target && d.target < ctx.today ? d.target : ctx.today), target: d.target || '', owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium',
         confidential: !!d.confidential, states: d.states || [], stateTargets: d.stateTargets || {} }, ctx);
       db.goals.push(g);
       var ms = (d.milestones || []).filter(function (m) { return str(m.title); }).map(function (m) { return milestone(db, ctx, { goal: g.id, title: m.title, due: m.due || g.target, states: m.states || [] }); });
@@ -425,7 +427,18 @@ var GoalActions = (function () {
       log(db, ctx, '', '', (d.original ? 'Updated ' : 'Added ') + name + ' (' + team + ') in Teams & People');
       return name;
     },
-    addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; }
+    addPerson: function (db, d) { person(db, need(d.person, 'Type a name.'), need(d.team, 'Pick a team.')); return d.person; },
+    // A new team (a group people belong to). It is kept in Settings, so it shows even before anyone is in it.
+    addTeam: function (db, d, ctx) {
+      var name = need(d.team, 'Type the team name.');
+      if (name.length > 60) fail('Keep the team name short.');
+      db.settings = db.settings || {};
+      var teams = L.list(db.settings.teams), known = teams.concat(db.people.map(function (p) { return p.team; }));
+      if (known.some(function (t) { return same(t, name); })) fail(name + ' is already a team.');
+      db.settings.teams = teams.concat([name]);
+      log(db, ctx, '', '', 'Added the team ' + name);
+      return name;
+    }
   };
 
   // The request an approval chain is waiting on: walk back through approvals to the first plain task.

@@ -4,43 +4,72 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Goal Tracker</title>
-<meta name="description" content="Plan the year's business goals backwards from their dates, and see what needs attention.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234F46E5'/%3E%3Cpath d='M9 20l5-5 4 4 6-7' stroke='%23fff' stroke-width='2.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Pace · Goal Tracker</title>
+<meta name="description" content="Every business goal as a pace ring: work done against time used, planned backwards from its date.">
+<meta name="theme-color" content="#F6F6F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0E11" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Ccircle cx='13' cy='13' r='11' fill='none' stroke='%23E6E7EB' stroke-width='2.6'/%3E%3Cpath d='M13 2a11 11 0 0 1 10.6 8' fill='none' stroke='%23141519' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='13' r='6.2' fill='none' stroke='%2311A267' stroke-width='3.6' stroke-dasharray='26 40' stroke-linecap='round' transform='rotate(-90 13 13)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="pace.css">
+<script src="config.js"></script>
+<script>
+/* Start fetching the data at once, while the rest of the page loads. app.js picks this up. */
+(function () {
+  try {
+    var api = ((window.GOAL_TRACKER_CONFIG || {}).API_URL || '').trim(); if (!api) return;
+    var ls = window.localStorage, pass = ls.getItem('gt.passcode'), code = ls.getItem('gt.viewCode');
+    var cached = null; try { cached = JSON.parse(ls.getItem(pass ? 'gt.data.full' : 'gt.data.view') || 'null'); } catch (e) {}
+    var v = cached && cached.v || '';
+    var req = pass ? fetch(api, { method: 'POST', body: JSON.stringify({ passcode: pass, action: 'load', v: v }) })
+      : code ? fetch(api + '?code=' + encodeURIComponent(code) + (v ? '&v=' + encodeURIComponent(v) : '')) : null;
+    if (req) window.GT_BOOT = { pass: !!pass, v: v, req: req.then(function (r) { return r.json(); }) };
+  } catch (e) {}
+})();
+</script>
 </head>
 <body>
-<div class="shell">
-  <aside class="side" aria-label="Main">
-    <a class="brand" href="#/">
-      <span class="brand-mark"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 11l3.5-3.5 2.5 2.5 5-5.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <span class="txt">Goal Tracker</span>
+<a class="skip" href="#app">Skip to content</a>
+<header class="top" id="top">
+  <div class="bar">
+    <a class="brand" href="#today" aria-label="Pace, go to Today">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="var(--track)" stroke-width="2.4"/><path d="M13 2a11 11 0 0 1 10.6 8" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"/><circle cx="13" cy="13" r="6.2" fill="none" stroke="var(--ok)" stroke-width="3.4" stroke-dasharray="26 40" stroke-linecap="round" transform="rotate(-90 13 13)"/></svg>
+      <span>Pace</span>
     </a>
-    <div class="newwrap">
-      <button class="btn primary" id="newBtn" type="button" aria-haspopup="menu" aria-expanded="false">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>New
-      </button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="#today" data-r="today">Today</a>
+      <a href="#work" data-r="work">Work</a>
+      <a href="#calendar" data-r="calendar">Horizon</a>
+      <a href="#people" data-r="people">People</a>
+    </nav>
+    <div class="tools">
+      <span class="sync" id="sync" role="status" aria-live="polite"></span>
+      <button class="jump" id="jumpBtn" type="button" aria-label="Jump to a goal, task or person"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Jump to</span><kbd id="kbdK">Ctrl K</kbd></button>
+      <button class="btn ghost" id="confBtn" type="button" aria-pressed="false" hidden></button>
+      <button class="btn ghost" id="reviewBtn" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg><span class="bt">Review</span></button>
+      <button class="btn primary" id="newBtn" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="bt">New goal</span></button>
     </div>
-    <nav class="nav" id="nav"></nav>
-    <div class="side-foot" id="sideFoot"></div>
-  </aside>
-  <div class="main">
-    <div id="banner"></div>
-    <main id="app" tabindex="-1"></main>
   </div>
-</div>
+  <div class="dock" id="dock" aria-label="Goals"></div>
+</header>
+<main id="app" tabindex="-1"><div class="boot" aria-label="Loading"><div class="skel" style="height:14px;width:160px"></div><div class="skel" style="height:44px;width:min(520px,90%);margin-top:14px"></div><div class="skel" style="height:18px;width:min(640px,95%);margin-top:14px"></div><div class="goals" style="margin-top:40px"><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div></div></div></main>
+<footer class="foot" id="foot"></footer>
+<aside class="sheet" id="sheet" aria-hidden="true" aria-label="Details"></aside>
 <div class="scrim" id="scrim"></div>
-<aside class="panel" id="panel" aria-label="Task details" aria-hidden="true"></aside>
-<dialog id="dlg"><form method="dialog" id="dlgForm" novalidate></form></dialog>
-<dialog id="unlock"><form method="dialog" id="unlockForm" novalidate></form></dialog>
-<div id="toast" role="status" aria-live="polite"></div>
-<script src="config.js"></script>
-<script src="logic.js"></script>
-<script src="actions.js"></script>
-<script src="sample-data.js"></script>
-<script src="app.js"></script>
+<div class="overlay" id="palette" hidden></div>
+<div class="overlay plan" id="plan" hidden></div>
+<div class="review" id="review" hidden></div>
+<div class="pop" id="pop" hidden></div>
+<dialog class="dlg" id="dlg" aria-labelledby="dlgTitle"><form method="dialog" id="dlgForm" novalidate></form></dialog>
+<dialog class="dlg mini" id="unlock" aria-labelledby="unlockTitle"><form method="dialog" id="unlockForm" novalidate></form></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="fx" id="fx" aria-hidden="true"></div>
+<script src="logic.js" defer></script>
+<script src="actions.js" defer></script>
+<script src="sample-data.js" defer></script>
+<script src="app.js" defer></script>
 </body>
 </html>
