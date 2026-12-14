@@ -104,6 +104,7 @@ var store = (function () {
     check: '<path d="M4 9.5l3 3 7-7"/>', edit: '<path d="M11.5 3.5l3 3L6 15H3v-3z"/>', x: '<path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/>', arrow: '<path d="M7 4l5 5-5 5"/>',
     approve: '<path d="M3 9.5l3 3 3-3M9 12.5l6-7"/>', ms: '<path d="M9 2.5l6.5 6.5L9 15.5 2.5 9z"/>', trash: '<path d="M3.5 5h11M7 5V3h4v2M5 5l.8 10h6.4L13 5"/>',
     left: '<path d="M11 4L6 9l5 5"/>', right: '<path d="M7 4l5 5-5 5"/>', refresh: '<path d="M15 8.5a6 6 0 10-1.8 4.3"/><path d="M15 3v5.5H9.5"/>', lock: '<rect x="3.5" y="8" width="11" height="8" rx="2"/><path d="M6 8V5.5a3 3 0 016 0V8"/>',
+    file: '<path d="M10.5 2.5H5a1.5 1.5 0 00-1.5 1.5v10A1.5 1.5 0 005 15.5h8a1.5 1.5 0 001.5-1.5V6.5z"/><path d="M10.5 2.5v4h4M6.5 10h5M6.5 12.5h5"/>',
     note: '<path d="M3 3.5h12v8H8l-3.5 3v-3H3z" stroke-linejoin="round"/>', spark: '<path d="M9 2v4M9 12v4M2 9h4M12 9h4M4.5 4.5l2.5 2.5M11 11l2.5 2.5M13.5 4.5L11 7M7 11l-2.5 2.5"/>'
   };
   function icon(n, size, extra) { size = size || 18; return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"' + (extra || '') + '>' + ICON[n] + '</svg>'; }
@@ -433,7 +434,7 @@ var store = (function () {
     var hold = g.holdupId && M.t[g.holdupId];
     var out = '<div class="crumbs"><a href="#/goals">Goals</a><span>/</span><span>' + esc(g.title) + '</span></div>' +
       '<div class="page-head" style="margin-top:10px;align-items:flex-start"><div style="min-width:0"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 class="title">' + esc(g.title) + '</h1>' + healthPill(full.health) + lockTag(g) + (g.priority === 'High' ? '<span class="tag accent">High priority</span>' : '') + '</div>' +
-      '<p class="lede">' + (g.doneMeans ? 'Done when ' + esc(lowerFirst(g.doneMeans)) + '. ' : '') + '</p><div class="meta" style="margin-top:6px"><span>' + avatar(g.owner, 18) + 'Owned by ' + esc(g.owner) + '</span>' + (g.area ? '<span>' + esc(g.area) + '</span>' : '') + '</div></div>' +
+      '<p class="lede">' + (g.doneMeans ? 'Done when ' + esc(lowerFirst(g.doneMeans)) + '. ' : '') + '</p><div class="meta" style="margin-top:6px"><span>' + avatar(g.owner, 18) + 'Owned by ' + esc(g.owner) + '</span>' + (g.area ? '<span>' + esc(g.area) + '</span>' : '') + (g.link ? '<span>' + fileLink(g.link, { what: 'Goal file' }) + '</span>' : '') + '</div></div>' +
       '<div class="actions"><button class="btn" type="button" data-act="editGoal" data-id="' + esc(g.id) + '">' + icon('edit', 15) + 'Edit goal</button>' +
       '<button class="btn" type="button" data-act="addMs" data-goal="' + esc(g.id) + '">' + icon('ms', 15) + 'Add milestone</button>' +
       '<button class="btn primary" type="button" data-act="addTask" data-goal="' + esc(g.id) + '">' + icon('plus', 15) + 'Add task</button></div></div>';
@@ -475,7 +476,7 @@ var store = (function () {
   }
   function msCard(g, m, tasks) {
     tasks = tasks.slice().sort(by(function (t) { return t.done ? (t.doneOn || t.currentDeadline) : t.currentDeadline; }));
-    var head = m ? '<div class="ms-head"><div class="l"><span class="diamond ' + (m.done ? 'done' : m.late ? 'late' : m.atRisk ? 'risk' : '') + '"></span><h3>' + esc(m.title) + '</h3>' + stateTags(m, g) + '<span class="muted" style="font-size:13px">by ' + esc(fmtS(m.due)) + '</span>' +
+    var head = m ? '<div class="ms-head"><div class="l"><span class="diamond ' + (m.done ? 'done' : m.late ? 'late' : m.atRisk ? 'risk' : '') + '"></span><h3>' + esc(m.title) + '</h3>' + stateTags(m, g) + '<span class="muted" style="font-size:13px">by ' + esc(fmtS(m.due)) + '</span>' + (m.link ? fileLink(m.link, { small: true, what: 'Milestone file' }) : '') +
       (m.health !== 'On track' ? healthPill(m.health === 'Late' ? 'Late' : m.health) : '') + (m.late && m.forecast > m.due ? '<span class="muted" style="font-size:12.5px">Forecast ' + esc(fmtS(m.forecast)) + '</span>' : '') + '</div>' +
       '<div class="r"><span class="num">' + esc(S.goalState[g.id] ? (tasks.length ? tasks.filter(function (t) { return t.done; }).length + ' of ' + tasks.length + ' done' : 'No tasks yet') : m.progress) + '</span><button type="button" class="link" data-act="addMsBefore" data-id="' + esc(m.id) + '">Add before</button><button type="button" class="btn ghost icon sm" data-act="editMs" data-id="' + esc(m.id) + '" aria-label="Edit milestone ' + esc(m.title) + '">' + icon('edit', 15) + '</button></div></div>'
       : '<div class="ms-head"><div class="l"><h3 style="color:var(--muted)">Not in a milestone</h3></div></div>';
@@ -501,7 +502,7 @@ var store = (function () {
   function taskRow(t, showGoal) {
     var g = M.g[t.goal];
     return '<div class="trow' + (S.panel === t.id ? ' sel' : '') + '" data-panel="' + esc(t.id) + '" role="button" tabindex="0" aria-label="Open ' + esc(t.title) + '">' +
-      '<div class="ti"><b class="' + (t.done ? 'done' : '') + '">' + esc(t.title) + (t.type === 'Approval' ? ' <span class="tag violet">Approval</span>' : '') + stateTags(t, g) + '</b>' + taskSub(t) + '</div>' +
+      '<div class="ti"><b class="' + (t.done ? 'done' : '') + '">' + esc(t.title) + (t.type === 'Approval' ? ' <span class="tag violet">Approval</span>' : '') + stateTags(t, g) + (t.link ? ' ' + fileLink(t.link, { small: true, what: 'Task file' }) : '') + '</b>' + taskSub(t) + '</div>' +
       (showGoal ? '<div class="gl muted" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(g ? g.title : '') + '</div>' : '') +
       '<div class="ow">' + who(t.owner) + '</div>' +
       '<div class="due num">' + esc(fmtS(t.currentDeadline)) + (t.revisedDue ? '<s title="First planned date">' + esc(fmtS(t.due)) + '</s>' : '') + '</div>' +
@@ -714,6 +715,8 @@ var store = (function () {
       '<div><div class="k">Due</div><div class="v num">' + esc(fmt(t.currentDeadline)) + (t.revisedDue ? '<s title="First planned date">' + esc(fmtS(t.due)) + '</s>' : '') + '</div></div><div><div class="k">' + (t.done ? 'Done on' : 'Starts') + '</div><div class="v num">' + esc(t.done ? fmt(t.doneOn) : t.start ? fmt(t.start) : '—') + '</div></div>' +
       ((g && g.states.length) ? '<div><div class="k">States</div><div class="v">' + esc(t.states.length ? t.states.join(', ') : g.states.length > 1 ? 'All ' + g.states.length + ' of the goal\'s states' : g.states[0]) + '</div></div>' : '') +
       '<div><div class="k">Supporting teams</div><div class="v">' + esc(t.supportingTeams.join(', ') || '—') + '</div></div><div><div class="k">In status since</div><div class="v">' + (t.statusSince ? esc(fmtS(t.statusSince)) + (t.statusDays ? ' · ' + plural(t.statusDays, 'day') : '') : '—') + '</div></div></div>' +
+      (t.link || (m && m.link) || (g && g.link) ? '<div><div class="lbl">Files</div><div class="files">' + (t.link ? fileLink(t.link, { label: 'This ' + (t.type === 'Approval' ? 'approval' : 'task') + '\'s ' + linkKind(t.link).replace('Link', 'file'), what: 'Task file' }) : '') +
+        (m && m.link ? fileLink(m.link, { label: 'Milestone: ' + m.title, what: 'Milestone file' }) : '') + (g && g.link ? fileLink(g.link, { label: 'Goal: ' + g.title, what: 'Goal file' }) : '') + '</div></div>' : '') +
       (t.remarks ? '<div><div class="lbl">Notes</div><div style="font-size:14px;white-space:pre-line">' + esc(t.remarks) + '</div></div>' : '') +
       (copies.length ? '<div><div class="lbl">Same task in other states</div><div class="links">' + copies.map(function (x) { return '<button type="button" data-panel="' + esc(x.id) + '"><span>' + esc(x.states.join(', ')) + ' · ' + esc(x.owner) + '</span>' + statusPill(x) + '</button>'; }).join('') + '</div></div>' : '') +
       (deps.length || hiddenDeps ? '<div><div class="lbl">Can\'t start until these are done</div>' + linkList(deps) + (hiddenDeps ? '<div class="muted" style="font-size:13px;margin-top:6px">' + icon('lock', 13) + ' ' + (hiddenDeps === 1 ? 'A confidential task' : hiddenDeps + ' confidential tasks') + (t.waitingOn.some(function (id) { return !M.t[id]; }) ? ', not done yet' : '') + '</div>' : '') + '</div>' : '') +
@@ -807,7 +810,7 @@ var store = (function () {
     var s = settings();
     var body = peopleList('dl-people') +
       '<div data-step="1" style="display:flex;flex-direction:column;gap:14px">' + F('What do you want to achieve?', inText('title', '', 'e.g. Start Madhya Pradesh operations')) +
-      F('How will you know it is done?', inText('doneMeans', '', 'e.g. First shift running at the MP site'), 'one line everyone can agree on') +
+      F('How will you know it is done?', inText('doneMeans', '', 'e.g. First shift running at the MP site'), 'one line everyone can agree on') + linkField('', 'goal') +
       '<div class="row2">' + F('Target date', inDate('target', '')) + F('Priority', inSelect('priority', L.PRIORITIES, 'Medium')) + '</div>' +
       '<div class="row2">' + ownerBlock('Goal owner', '', 'Who is accountable?') + F('Area', inSelect('area', s.areas, '', 'Pick an area')) + '</div>' + goalStatesBlock(null) + '</div>' +
       '<div data-step="2" style="display:none;flex-direction:column;gap:10px"><div class="msg info" id="msHelp"></div><div class="reprow ms2 rephead"><span>Milestone</span><span>Date</span><span></span></div><div id="msRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
@@ -856,7 +859,7 @@ var store = (function () {
         } else if (!t.owner) throw new Error('Add an owner for "' + t.title + '".');
       });
       ms.forEach(function (m) { if (m.title && !m.due) throw new Error('Add a date for the milestone "' + m.title + '".'); });
-      return { title: v('title'), doneMeans: v('doneMeans'), target: v('target'), owner: v('owner'), ownerTeam: v('ownerTeam'), area: v('area'), priority: v('priority'), milestones: ms, tasks: tasks,
+      return { title: v('title'), doneMeans: v('doneMeans'), link: v('link'), target: v('target'), owner: v('owner'), ownerTeam: v('ownerTeam'), area: v('area'), priority: v('priority'), milestones: ms, tasks: tasks,
         states: checked('states'), stateTargets: readStateTargets(), confidential: !!v('confidential') };
     }
     function create(skipMs) {
@@ -896,7 +899,7 @@ var store = (function () {
   function editGoal(id) {
     var g = M.g[id], s = settings();
     stKey = null; delete form.dataset.ok2;
-    openDialog({ title: 'Edit goal', body: peopleList('dl-people') + F('Goal', inText('title', g.title)) + F('Done when', inText('doneMeans', g.doneMeans)) +
+    openDialog({ title: 'Edit goal', body: peopleList('dl-people') + F('Goal', inText('title', g.title)) + F('Done when', inText('doneMeans', g.doneMeans)) + linkField(g.link, 'goal') +
       '<div class="row2">' + F('Target date', inDate('target', g.target)) + F('Priority', inSelect('priority', L.PRIORITIES, g.priority)) + '</div>' +
       '<div class="row2">' + ownerBlock('Goal owner', g.owner) + F('Area', inSelect('area', s.areas, g.area, 'No area')) + '</div>' +
       goalStatesBlock(g) +
@@ -906,7 +909,7 @@ var store = (function () {
       onSubmit: function () {
         var gone = g.states.filter(function (x) { return checked('states').indexOf(x) < 0; });
         if (gone.length && !form.dataset.ok2) { form.dataset.ok2 = '1'; throw new Error('Taking ' + gone.join(', ') + ' off this goal also takes it off the goal\'s milestones and tasks. Tasks only for ' + gone.join(', ') + ' that have not started are deleted, and started ones are marked Cancelled. Save again to confirm.'); }
-        var ch = changes(g, { title: v('title'), doneMeans: v('doneMeans'), target: v('target'), priority: v('priority'), owner: v('owner'), area: v('area'), state: v('state'),
+        var ch = changes(g, { title: v('title'), doneMeans: v('doneMeans'), link: v('link'), target: v('target'), priority: v('priority'), owner: v('owner'), area: v('area'), state: v('state'),
           states: checked('states'), confidential: !!v('confidential') }, { 'owner>ownerTeam': v('ownerTeam') });
         var tg = readStateTargets(), was = {}; (g.states || []).forEach(function (x) { was[x] = (S.base.goalStates || []).filter(function (r) { return r.goal === g.id && r.state === x; }).map(function (r) { return r.target; })[0] || ''; });
         if (Object.keys(tg).some(function (x) { return tg[x] !== was[x]; })) ch.stateTargets = tg;
@@ -925,7 +928,7 @@ var store = (function () {
     var g = M.g[o.goal], m = o.id ? M.m[o.id] : null;
     var goalPick = !o.goal ? F('Goal', inSelect('goal', goalsActive().map(function (x) { return [x.id, x.title]; }), '', 'Pick a goal')) : '';
     openDialog({ title: m ? 'Edit milestone' : 'Add a milestone', intro: o.before ? 'This checkpoint has to land before <b>' + esc(o.before.title) + '</b> (' + esc(fmt(o.before.due)) + ').' : m ? '' : 'A checkpoint on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '.',
-      body: goalPick + F('Milestone', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
+      body: goalPick + F('Milestone', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'milestone') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
       ok: m ? 'Save' : 'Add milestone',
       left: m ? '<button type="button" class="btn ghost danger sm" data-act="deleteMs" data-id="' + esc(m.id) + '">' + icon('trash', 15) + 'Delete</button>' : '',
       onInput: function () { var gg = M.g[o.goal || v('goal')], d = v('due'), w = [];
@@ -935,10 +938,10 @@ var store = (function () {
         if (sts && !sts.length) throw new Error('Pick at least one state.');
         if (m) {
           if (sts && m.states.length === 0 && sts.length === (g.states || []).length) sts = [];
-          return save('updateMilestone', changes(m, { title: v('title'), due: v('due'), states: sts })).then(function () { return 'Milestone saved'; });
+          return save('updateMilestone', changes(m, { title: v('title'), due: v('due'), link: v('link'), states: sts })).then(function () { return 'Milestone saved'; });
         }
         var gid = o.goal || v('goal'); if (!gid) throw new Error('Pick the goal this milestone belongs to.');
-        return save('addMilestone', { goal: gid, title: v('title'), due: v('due'), states: sts || [] }).then(function () { if (!o.goal) location.hash = '#/goal/' + gid; return 'Milestone added'; });
+        return save('addMilestone', { goal: gid, title: v('title'), due: v('due'), link: v('link'), states: sts || [] }).then(function () { if (!o.goal) location.hash = '#/goal/' + gid; return 'Milestone added'; });
       } });
   }
   function taskForm(o) {
@@ -991,6 +994,7 @@ var store = (function () {
       '<div id="stBox">' + taskStates(gid) + '</div>' +
       '<div class="f"><span class="fl">Can\'t start until <span class="hint">tasks that must be done first</span></span><div id="depBox">' + depsHtml(gid) + '</div></div>' +
       '<div class="f"><span class="fl">Supporting teams <span class="hint">optional</span></span><div class="pickchips">' + s.teams.map(function (tm) { return '<label><input type="checkbox" name="supportingTeams" value="' + esc(tm) + '"' + (t && t.supportingTeams.indexOf(tm) >= 0 ? ' checked' : '') + '><span>' + esc(tm) + '</span></label>'; }).join('') + '</div></div>' +
+      linkField(t ? t.link : '', type === 'Approval' ? 'approval' : 'task') +
       F('Notes', '<textarea name="remarks" placeholder="Anything the owner should know">' + esc(t ? t.remarks : '') + '</textarea>', 'optional') + '<div class="warns"></div>';
     var lastGoal = gid;
     repKey = null;
@@ -1013,7 +1017,7 @@ var store = (function () {
         warn(w);
       },
       onSubmit: function () {
-        var d = { title: v('title'), owner: v('owner'), ownerTeam: v('ownerTeam'), milestone: v('milestone') || '', start: v('start'), due: v('due'), dependsOn: checked('dependsOn'), supportingTeams: checked('supportingTeams'), remarks: v('remarks') };
+        var d = { title: v('title'), owner: v('owner'), ownerTeam: v('ownerTeam'), milestone: v('milestone') || '', start: v('start'), due: v('due'), dependsOn: checked('dependsOn'), supportingTeams: checked('supportingTeams'), remarks: v('remarks'), link: v('link') };
         if ($('[data-picker=states]', form)) { d.states = checked('states'); if (!d.states.length) throw new Error('Pick at least one state.'); }
         if (v('how') === 'repeat' && d.states && d.states.length > 1) {
           d.repeat = true;
@@ -1028,7 +1032,7 @@ var store = (function () {
         if (t) {
           d.dependsOn = d.dependsOn.concat(t.dependsOn.filter(function (id) { return !M.t[id]; })); // keep links to tasks this person can't see
           if (d.states && t.states.length === 0 && d.states.length === (M.g[t.goal].states || []).length) d.states = [];
-          var ch = changes(t, { title: d.title, owner: d.owner, milestone: d.milestone, start: d.start, due: d.due, dependsOn: d.dependsOn, supportingTeams: d.supportingTeams, remarks: d.remarks, states: d.states }, { 'owner>ownerTeam': d.ownerTeam });
+          var ch = changes(t, { title: d.title, owner: d.owner, milestone: d.milestone, start: d.start, due: d.due, dependsOn: d.dependsOn, supportingTeams: d.supportingTeams, remarks: d.remarks, link: d.link, states: d.states }, { 'owner>ownerTeam': d.ownerTeam });
           if (t.group) ch.renameGroup = d.renameGroup;
           if (!Object.keys(ch).some(function (k) { return ['id', '_was', 'renameGroup'].indexOf(k) < 0; })) return 'Nothing changed';
           return save('updateTask', ch).then(function () { return 'Changes saved'; });
@@ -1039,6 +1043,24 @@ var store = (function () {
         return save('addTask', d).then(function (id) { if (!o.goal) location.hash = '#/goal/' + d.goal; setTimeout(function () { flash(id); }, 80); return d.repeat ? 'Added for ' + plural(d.perState.length, 'state') : (d.type === 'Approval' ? 'Approval' : 'Task') + ' added'; });
       } });
   }
+  // File links: say what kind of file it is, and open it in a new tab
+  function linkKind(u) {
+    u = String(u || '').toLowerCase();
+    if (/docs\.google\.com\/spreadsheets/.test(u)) return 'Google Sheet';
+    if (/docs\.google\.com\/document/.test(u)) return 'Google Doc';
+    if (/docs\.google\.com\/presentation/.test(u)) return 'Google Slides';
+    if (/\.xlsx?(\?|#|$)|\/:x:\/|excel|sharepoint\.com\/.*x(ls|lsx)/.test(u)) return 'Excel file';
+    if (/sharepoint\.com|onedrive|1drv\.ms/.test(u)) return 'OneDrive file';
+    if (/drive\.google\.com/.test(u)) return 'Drive file';
+    return 'Link';
+  }
+  function fileLink(u, o) {
+    if (!u || !/^https?:\/\//i.test(u)) return '';
+    o = o || {}; var k = linkKind(u);
+    var label = o.small ? '' : (o.label || (k === 'Link' ? 'Open file' : 'Open ' + k));
+    return '<a class="filelink' + (o.small ? ' sm' : '') + '" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="' + esc((o.what ? o.what + ': ' : '') + k + ' (opens in a new tab)') + '"' + (o.small ? ' aria-label="' + esc((o.what || 'File') + ', ' + k) + '"' : '') + '>' + icon('file', o.small ? 14 : 15) + (label ? '<span>' + esc(label) + '</span>' : '') + '</a>';
+  }
+  function linkField(val, what) { return F('File link', inText('link', val || '', 'Paste a Google Sheet or Excel link', ' inputmode="url" autocomplete="off"'), 'optional, the ' + what + '\'s working file'); }
   // Send only what this person changed, with what they saw before, so two people editing at once don't undo each other
   function changes(rec, d, extra) {
     var out = { id: rec.id }, was = {}, txt = function (x) { return Array.isArray(x) ? x.join(', ') : x === undefined || x === null ? '' : String(x); };
@@ -1233,6 +1255,7 @@ var store = (function () {
     if (menuEl && !menuEl.contains(t) && !(menuBtn && menuBtn.contains(t))) closeMenu();
     var a = t.closest && t.closest('[data-act]');
     if (a && ACT[a.dataset.act]) { if (a.disabled) return; e.preventDefault(); e.stopPropagation(); ACT[a.dataset.act](a); return; }
+    if (t.closest && t.closest('a.filelink')) return; // a file link opens the file, not the panel
     var p = t.closest && t.closest('[data-panel]');
     if (p) { e.preventDefault(); openPanel(p.dataset.panel); return; }
     if (t.closest && t.closest('[data-close]')) closePanel();

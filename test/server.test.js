@@ -245,6 +245,10 @@ assert.deepStrictEqual(L.compute(seen, seen.today).tasks.find(t => t.id === pubD
 r = post('addNote', { goal: 'G-01', text: '=IMPORTXML("http://x","//a")' }); assert.ok(r.ok, r.error);
 assert.strictEqual(sheets.Updates.data.slice(1).filter(x => x[0]).pop()[5], '\'=IMPORTXML("http://x","//a")');
 assert.strictEqual(r.data.updates[r.data.updates.length - 1].text, '=IMPORTXML("http://x","//a")', 'read back without the quote');
+// file links are saved in their own column
+r = post('updateGoal', { id: 'G-01', link: 'https://docs.google.com/spreadsheets/d/xyz/edit' }); assert.ok(r.ok, r.error);
+assert.strictEqual(sheets.Goals.data.find(x => x[0] === 'G-01')[sheets.Goals.data[0].indexOf('File link')], 'https://docs.google.com/spreadsheets/d/xyz/edit');
+assert.strictEqual(r.data.goals.find(g => g.id === 'G-01').link, 'https://docs.google.com/spreadsheets/d/xyz/edit');
 // IDs are never reused after a delete
 const gone = post('addTask', { goal: 'G-01', title: 'Temp', owner: 'Ravi K.', due: '2027-04-21' }).result;
 assert.ok(post('removeTask', { id: gone }).ok);

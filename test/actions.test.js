@@ -85,4 +85,15 @@ assert.throws(() => goal(db0(), { target: '2027-13-01' }), /should be a date/);
 // guessed IDs: the site can see which records an action made
 { const db = db0(), s = A.snapshot(db); goal(db, { milestones: [{ title: 'M1' }], tasks: [{ title: 'T1', owner: 'Ravi', due: '2027-04-01' }] });
   assert.deepStrictEqual(A.created(s, db), { goals: ['G-01'], milestones: ['M-001'], tasks: ['T-0001'], groups: [] }); }
+// file links on goals, milestones and tasks
+{ const db = db0(), g = goal(db, { link: 'https://docs.google.com/spreadsheets/d/abc/edit' });
+  assert.strictEqual(db.goals[0].link, 'https://docs.google.com/spreadsheets/d/abc/edit');
+  const m = run(db, 'addMilestone', { goal: g, title: 'M', due: '2027-04-01', link: 'company.sharepoint.com/x.xlsx' });
+  assert.strictEqual(db.milestones[0].link, 'https://company.sharepoint.com/x.xlsx', 'https:// added when left off');
+  const t = task(db, g, { link: 'https://1drv.ms/x/abc' }); assert.strictEqual(T(db, t).link, 'https://1drv.ms/x/abc');
+  assert.throws(() => run(db, 'updateTask', { id: t, link: 'my file' }), /should be a web address/);
+  assert.throws(() => run(db, 'updateGoal', { id: g, link: 'javascript:alert(1)' }), /should be a web address/);
+  run(db, 'updateTask', { id: t, link: '' }); assert.strictEqual(T(db, t).link, '');
+  run(db, 'updateMilestone', { id: m, link: 'https://docs.google.com/spreadsheets/d/m' }); assert.match(db.milestones[0].link, /\/d\/m$/);
+  assert.strictEqual(L.compute(db, ctx.today).goals[0].link, 'https://docs.google.com/spreadsheets/d/abc/edit'); }
 console.log('actions: all checks pass');

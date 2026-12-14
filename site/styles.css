@@ -461,3 +461,10 @@ dialog form{display:flex;flex-direction:column;max-height:90vh}
   .nav a{padding:7px 6px;font-size:12.5px;gap:4px}
   .nav .count{min-width:16px;height:16px;font-size:10.5px;padding:0 4px}
 }
+/* file links (Google Sheet, Excel...) */
+.filelink{display:inline-flex;align-items:center;gap:6px;color:var(--accent-ink);font-weight:500;text-decoration:none;border-radius:6px}
+.filelink:hover span{text-decoration:underline}
+.filelink.sm{padding:2px 4px;vertical-align:middle;color:var(--muted)}
+.filelink.sm:hover{color:var(--accent-ink);background:var(--accent-soft)}
+.files{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.files .filelink span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}

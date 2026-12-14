@@ -16,22 +16,22 @@ var DEFAULT_CHAIN = ['Head office', 'Business Head', 'Finance'];
 
 // Columns of each tab. "auto" columns are worked out by the tracker and rewritten on every change and every morning.
 var TABLES = {
-  Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Target date', 'Goal owner', 'Area', 'Priority', 'State', 'Confidential', 'States', 'Last updated',
+  Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Target date', 'Goal owner', 'Area', 'Priority', 'State', 'Confidential', 'States', 'File link', 'Last updated',
                   'Health', 'Progress', 'Forecast finish', 'Days to spare', 'Holding things up'],
-           keys: ['id', 'title', 'doneMeans', 'target', 'owner', 'area', 'priority', 'state', 'confidential', 'states', 'lastUpdated',
+           keys: ['id', 'title', 'doneMeans', 'target', 'owner', 'area', 'priority', 'state', 'confidential', 'states', 'link', 'lastUpdated',
                   'health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'],
            dates: ['target', 'lastUpdated', 'plannedFinish'], lists: ['states'], bools: ['confidential'], auto: ['health', 'progress', 'plannedFinish', 'daysToSpare', 'holdup'] },
   'Goal states': { cols: ['Goal ID', 'State', 'Target date', 'Health', 'Forecast finish'], keys: ['goal', 'state', 'target', 'health', 'plannedFinish'],
            dates: ['target', 'plannedFinish'], auto: ['health', 'plannedFinish'] },
-  Milestones: { cols: ['Milestone ID', 'Goal ID', 'Milestone', 'Due date', 'States', 'Last updated', 'Progress', 'Forecast', 'Health'],
-           keys: ['id', 'goal', 'title', 'due', 'states', 'lastUpdated', 'progress', 'forecast', 'health'],
+  Milestones: { cols: ['Milestone ID', 'Goal ID', 'Milestone', 'Due date', 'States', 'File link', 'Last updated', 'Progress', 'Forecast', 'Health'],
+           keys: ['id', 'goal', 'title', 'due', 'states', 'link', 'lastUpdated', 'progress', 'forecast', 'health'],
            dates: ['due', 'lastUpdated', 'forecast'], lists: ['states'], auto: ['progress', 'forecast', 'health'] },
   Tasks: { cols: ['Task ID', 'Goal ID', 'Milestone ID', 'Type', 'Task', 'States', 'Repeat group', 'Owner', 'Team', 'Supporting teams', "Can't start until",
                   'Start date', 'Due date', 'Revised due date', 'Status', 'Status since', 'Reason', 'Blocker type', 'Must be cleared by', 'Expected to clear',
-                  'Remarks', 'Done on', 'Last updated', 'Delayed by (days)', 'Needs attention', 'Escalated to'],
+                  'Remarks', 'File link', 'Done on', 'Last updated', 'Delayed by (days)', 'Needs attention', 'Escalated to'],
            keys: ['id', 'goal', 'milestone', 'type', 'title', 'states', 'group', 'owner', 'team', 'supportingTeams', 'dependsOn',
                   'start', 'due', 'revisedDue', 'status', 'statusSince', 'delayReason', 'blockerType', 'clearBy', 'clearDate',
-                  'remarks', 'doneOn', 'lastUpdated', 'delayedBy', 'attentionText', 'escalatedTo'],
+                  'remarks', 'link', 'doneOn', 'lastUpdated', 'delayedBy', 'attentionText', 'escalatedTo'],
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
            auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
@@ -523,6 +523,13 @@ var GoalActions = (function () {
     last[prefix] = n + 1;
     var s = String(n + 1); while (s.length < width) s = '0' + s; return prefix + s;
   }
+  // A file link (Google Sheet, Excel on OneDrive or SharePoint, any web address). Blank clears it.
+  function link(v) {
+    var s = str(v); if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) { if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(s)) s = 'https://' + s; else fail('The file link should be a web address, like https://docs.google.com/spreadsheets/... Copy it from the address bar or the Share button.'); }
+    if (/\s/.test(s) || s.length > 2000) fail('That file link doesn\'t look right. Copy it again from the Share button.');
+    return s;
+  }
   function find(rows, id, what) { var r = rows.filter(function (x) { return x.id === id; })[0]; if (!r) fail('That ' + what + ' no longer exists. Refresh to see the latest.'); return r; }
   function same(a, b) { return str(a).toLowerCase().replace(/\s+/g, ' ') === str(b).toLowerCase().replace(/\s+/g, ' '); }
   function who(db, name) { return db.people.filter(function (x) { return same(x.person, name); })[0]; }
@@ -611,6 +618,7 @@ var GoalActions = (function () {
   function goalFields(db, g, d, ctx) {
     if (d.title !== undefined) g.title = need(d.title, 'Give the goal a name, for example "Start Madhya Pradesh operations".');
     if (d.doneMeans !== undefined) g.doneMeans = str(d.doneMeans);
+    if (d.link !== undefined) g.link = link(d.link);
     if (d.target !== undefined) g.target = date(d.target, 'Target date');
     if (d.confidential !== undefined) g.confidential = L.yes(d.confidential);
     if (d.states !== undefined) {
@@ -639,7 +647,7 @@ var GoalActions = (function () {
     if (d.state !== undefined) { g.state = str(d.state) || 'Active'; if (L.GOAL_STATES.indexOf(g.state) < 0) fail('State should be one of: ' + L.GOAL_STATES.join(', ') + '.'); }
   }
   function milestone(db, ctx, d) {
-    var m = { id: nextId(db, db.milestones, 'M-', 3), goal: d.goal, title: need(d.title, 'Give the milestone a name, for example "Equipment sourced".'), due: date(d.due, 'Milestone date', true), states: itemStates(db, d.goal, d.states), lastUpdated: ctx.today };
+    var m = { id: nextId(db, db.milestones, 'M-', 3), goal: d.goal, title: need(d.title, 'Give the milestone a name, for example "Equipment sourced".'), due: date(d.due, 'Milestone date', true), states: itemStates(db, d.goal, d.states), link: link(d.link), lastUpdated: ctx.today };
     db.milestones.push(m); return m;
   }
   var TO_APPROVAL = { 'Not started': 'Not started', 'In progress': 'Waiting', 'Delayed': 'Waiting', 'Blocked': 'Waiting', 'Done': 'Approved', 'Cancelled': 'Cancelled' };
@@ -683,6 +691,7 @@ var GoalActions = (function () {
     if (d.start !== undefined) t.start = date(d.start, 'Start date');
     if (d.due !== undefined) t.due = date(d.due, 'Due date', true);
     if (d.remarks !== undefined) t.remarks = str(d.remarks);
+    if (d.link !== undefined) t.link = link(d.link);
     if (t.start && t.due && t.start > t.due) fail('The start date is after the due date.');
   }
 
@@ -691,8 +700,8 @@ var GoalActions = (function () {
 
     // A goal, optionally with its milestones and first tasks, in one go (the "Create goal" steps).
     addGoal: function (db, d, ctx) {
-      var g = { id: nextId(db, db.goals, 'G-', 2), title: '', doneMeans: '', target: '', owner: '', area: '', priority: 'Medium', state: 'Active', confidential: false, states: [], lastUpdated: ctx.today };
-      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, target: d.target || '', owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium',
+      var g = { id: nextId(db, db.goals, 'G-', 2), title: '', doneMeans: '', link: '', target: '', owner: '', area: '', priority: 'Medium', state: 'Active', confidential: false, states: [], lastUpdated: ctx.today };
+      goalFields(db, g, { title: d.title, doneMeans: d.doneMeans, link: d.link || '', target: d.target || '', owner: d.owner, ownerTeam: d.ownerTeam, area: d.area || '', priority: d.priority || 'Medium',
         confidential: !!d.confidential, states: d.states || [], stateTargets: d.stateTargets || {} }, ctx);
       db.goals.push(g);
       var ms = (d.milestones || []).filter(function (m) { return str(m.title); }).map(function (m) { return milestone(db, ctx, { goal: g.id, title: m.title, due: m.due || g.target, states: m.states || [] }); });
@@ -737,6 +746,7 @@ var GoalActions = (function () {
       checkStale(db, m, d);
       if (d.title !== undefined) m.title = need(d.title, 'Give the milestone a name.');
       if (d.due !== undefined) m.due = date(d.due, 'Milestone date', true);
+      if (d.link !== undefined) m.link = link(d.link);
       if (d.states !== undefined) m.states = itemStates(db, m.goal, d.states);
       m.lastUpdated = ctx.today;
       log(db, ctx, m.goal, m.id, 'Edited the milestone "' + m.title + '"');
@@ -769,9 +779,9 @@ var GoalActions = (function () {
         return ids[0];
       }
       var t = { id: nextId(db, db.tasks, 'T-', 4), goal: g.id, milestone: '', type: d.type === 'Approval' ? 'Approval' : 'Task', title: '', team: '', owner: '',
-        supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: d.status === 'Waiting' && d.type === 'Approval' ? 'Waiting' : 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', doneOn: '',
+        supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: d.status === 'Waiting' && d.type === 'Approval' ? 'Waiting' : 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', link: '', doneOn: '',
         states: [], group: '', blockerType: '', clearBy: '', clearDate: '', lastUpdated: ctx.today };
-      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '' });
+      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '', link: d.link || '' });
       db.tasks.push(t);
       if (d.beforeTaskId) { // planning backwards: the later task now waits on this one
         var next = find(db.tasks, d.beforeTaskId, 'task');
@@ -783,7 +793,7 @@ var GoalActions = (function () {
     updateTask: function (db, d, ctx) {
       var t = find(db.tasks, d.id, 'task'), wasDue = t.due, wasTitle = t.title, wasOpen = !L.isClosed(t);
       checkStale(db, t, d);
-      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
+      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks', 'link'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
       if (f.ownerTeam !== undefined && f.owner === undefined) f.owner = t.owner;
       if (t.group && f.states !== undefined && L.list(f.states).length !== 1) fail('This task is one of a set repeated for each state, so it covers exactly one state.');
       taskFields(db, t, f);

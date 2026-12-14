@@ -143,4 +143,12 @@ var SAMPLE_DATA = (function () {
     ]
   };
 })();
+// Sample file links (made-up addresses) on one goal, one milestone and two tasks
+(function (d) {
+  var set = function (rows, id, url) { rows.forEach(function (r) { if (r.id === id) r.link = url; }); };
+  set(d.goals, 'G-02', 'https://docs.google.com/spreadsheets/d/sample-mp-operations-plan/edit');
+  set(d.milestones, 'M-004', 'https://company.sharepoint.com/:x:/s/ops/sample-equipment-orders.xlsx');
+  set(d.tasks, 'T-0008', 'https://docs.google.com/spreadsheets/d/sample-mp-hiring-tracker/edit');
+  set(d.tasks, 'T-0009', 'https://drive.google.com/file/d/sample-inspection-letter/view');
+})(SAMPLE_DATA);
 if (typeof module !== 'undefined') module.exports = { SAMPLE_DATA: SAMPLE_DATA, SAMPLE_TODAY: SAMPLE_TODAY };
