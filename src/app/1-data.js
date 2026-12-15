@@ -156,6 +156,8 @@ function learnIds(mine, theirs) {
 // Changes not yet confirmed by the Sheet are shown on top of what it last sent
 function replayPending() { pending.forEach(p => { try { GoalActions.run(S.base, p.action, remap(p.data), p.ctx); } catch (e) {} }); }
 function save(action, data) {
+  // With no signal nothing can reach the Sheet, so say so at once instead of showing a change that would be undone
+  if (!DEMO && navigator.onLine === false) return Promise.reject(new Error('No signal, so nothing was changed. Try again when you are back online.'));
   return unlock().then(() => {
     const prev = S.base, next = clone(S.base), ctx = { today: S.today, now: nowStamp(), who: S.who || (DEMO ? 'You' : '') };
     const snap = GoalActions.snapshot(next);

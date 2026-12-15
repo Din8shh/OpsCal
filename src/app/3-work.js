@@ -21,6 +21,7 @@ function viewWork() {
     '<div class="wfilters">' + (states.length > 1 ? '<select class="select" id="wstate" aria-label="State"><option value="">All states</option>' + states.map(x => '<option' + (w.state === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' : '') +
     '<label class="search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="wq" type="search" placeholder="Search tasks, people, goals" value="' + esc(w.q) + '" aria-label="Search tasks"></label></div></div>' +
     (owners.length ? '<div class="faces" role="group" aria-label="Filter by person"><button class="face' + (!w.person ? ' on' : '') + '" type="button" data-person="" title="Everyone" aria-pressed="' + !w.person + '" style="width:36px;height:36px;display:grid;place-items:center;background:var(--soft);font-size:12px;font-weight:600">All</button>' + owners.map(n => '<button class="face' + (w.person === n ? ' on' : '') + '" type="button" data-person="' + esc(n) + '" title="' + esc(n) + '" aria-label="' + esc(n) + '" aria-pressed="' + (w.person === n) + '">' + avatar(n, 32) + '</button>').join('') + '</div>' : '') +
+    (phone() && list.length && w.seg !== 'done' && !store.get('gt.swiped') ? '<p class="swhint">' + icon('arrow', 14) + 'Swipe a task right to finish it, or left to nudge its owner.</p>' : '') +
     (w.person ? '<p style="margin-top:10px" class="muted">Showing work owned by <b style="color:var(--ink)">' + esc(w.person) + '</b>. <button class="linkb" type="button" data-person="">Show everyone</button></p>' : '') +
     '<div class="card" style="margin-top:18px;overflow:hidden">' + (list.length ? groups.filter(gr => gr[1].length).map(gr => '<div class="wgroup"><h3>' + gr[0] + ' · ' + gr[1].length + '</h3>' + gr[1].map(t => row(t, true)).join('') + '</div>').join('')
       : '<p style="padding:40px;text-align:center" class="muted">' + (D.tasks.length ? 'Nothing here. Try another filter.' : 'No tasks yet. Open a goal and add the work behind each milestone.') + '</p>') + '</div>';
@@ -103,8 +104,8 @@ function viewHorizon() {
     const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : (e.a ? APL : '') + esc(e.t)) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (e.id && M.t[e.id].owner ? ' · ' + (e.a ? 'with ' : '') + esc(M.t[e.id].owner) : '') + '</span></span>' + (e.id ? '<span class="st tone-' + stTone(M.t[e.id].status) + '">' + esc(M.t[e.id].status) + '</span>' : '<span></span>');
     ag += e.id ? '<button class="ag" type="button" data-open="' + esc(e.id) + '">' + inner + '</button>' : '<a href="#goal-' + esc(e.g) + '">' + inner + '</a>';
   });
-  return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div>' + MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '') + '</div>').join('') + '</div>' +
-    '<div style="position:relative">' + lanes + '<div style="position:absolute;inset:0 0 0 220px;pointer-events:none"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
+  return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div' + (phone() ? ' title="' + MONTH[m[1] - 1] + ' ' + m[0] + '"' : '') + '>' + (phone() ? MON[m[1] - 1].slice(0, months.length > 8 ? 1 : 3) : MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '')) + '</div>').join('') + '</div>' +
+    '<div style="position:relative">' + lanes + '<div class="hzl"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
     '<div class="sec"><h2>Coming up in the next five weeks</h2></div><div class="card agenda">' + (ag || '<p class="muted" style="padding:20px 0">Nothing due.</p>') + '</div>';
 }
 
@@ -146,7 +147,9 @@ function renderSheet() {
   if (!S.sheet || !D) return;
   const el = $('#sheet');
   keepInputs(el, () => {
-    if (S.sheet === 'team:new') teamSheet();
+    if (S.sheet === 'new') newSheet();
+    else if (S.sheet === 'install') installSheet();
+    else if (S.sheet === 'team:new') teamSheet();
     else if (S.sheet.indexOf('person:') === 0) personSheet();
     else taskSheet();
   });

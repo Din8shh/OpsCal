@@ -21,6 +21,14 @@ Until the service address is filled in, the website runs in **demo mode** with s
 - **Review** is a full-screen slide show for the weekly meeting. Confidential goals are always left out of it.
 - **New goal** opens a planner that asks one question at a time and plans milestones backwards from the target date, with a live preview.
 
+## On a phone, and installed as an app
+
+- Below 640 pixels wide the same pages take a phone shape (`src/app/4-phone.js` and the phone part of `pace.css`): a tab bar at the bottom (Today, Work, **+**, Horizon, People), goals that slide sideways on Today, a goal page with *In the way* first and Journey / Tasks / Story tabs (the journey runs top to bottom), task details that come up from the bottom (pull the top bar down to close), and task rows that swipe: right to finish, left to nudge. **+** lists everything that can be added. The round button at the top right opens **You**: name, Show confidential, light or dark, Refresh now, Review and the edit passcode. Wider screens are unchanged.
+- Pace is an installable web app (`manifest.webmanifest`, `icons/`, `sw.js`). On Android a sheet offers **Install** by itself (at most once a week, and never once installed), and an **Install app** button stays in the header. iPhone gets the Safari steps (Share, Add to Home Screen, Open as Web App). The **Install Pace** page (`#install`, linked from You and the footer) always has the steps for Android, iPhone and computers.
+- `sw.js` keeps Pace's own files on the device, so the app opens with no signal and shows the last copy of the data, with a line saying so. Changes are not queued while offline: they are refused with a clear message. The data itself never goes through `sw.js`.
+- After each start, `sw.js` compares its files with the site. When a new version is published, the open app says **A newer Pace is ready** with a **Reload** button, and the next start uses it anyway. Change the `FILES` list in `sw.js` when a new file is added to the site.
+- To stop the offline copy, publish an `sw.js` that unregisters itself. Do not just delete `sw.js`: phones that already have it keep using it.
+
 ## Speed
 
 - The website keeps the last copy of the data on the device and draws it at once on the next visit, then asks the service only "anything new?". The answer is a few bytes when nothing changed.
@@ -84,6 +92,7 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 | `apps-script/server.js` | The service source. |
 | `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
+| `site/sw.js`, `site/manifest.webmanifest`, `site/icons/` | What makes Pace installable and open offline. Icons are drawn from the pace ring. |
 | `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js`. `test/fake-gas.js` runs `Code.gs` against a pretend Sheet. |
 
 Run the site locally with `cd site && python3 -m http.server 8000`.

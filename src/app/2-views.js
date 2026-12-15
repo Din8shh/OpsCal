@@ -104,7 +104,7 @@ function parse() {
   if (h.indexOf('goal-') === 0 && h.length > 5) return { name: 'goal', id: h.slice(5) };
   if (h.indexOf('goal/') === 0) return { name: 'goal', id: h.split('/')[1] }; // links from the earlier design
   if (h === 'tasks') h = 'work';
-  if (['work', 'calendar', 'people'].indexOf(h) >= 0) return { name: h };
+  if (['work', 'calendar', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
   return { name: 'today' };
 }
 function dock() {
@@ -125,6 +125,7 @@ function syncPill() {
   const el = $('#sync'); if (!el) return;
   el.className = 'sync' + (S.saving ? ' busy' : DEMO ? ' demo' : S.offline ? ' off' : '');
   el.innerHTML = S.saving ? '<i></i><span>Saving…</span>' : DEMO ? '<i></i><span>Sample data</span>' : S.offline ? '<i></i><span>Offline</span>' : S.base ? '<i></i><span>Saved</span>' : '';
+  netbar();
   el.title = S.saving ? 'Saving your change to the Google Sheet' : DEMO ? 'Changes stay in this tab' : S.offline ? 'Could not reach the Sheet. Showing the last copy on this device.' : 'Everything is saved in the Google Sheet';
 }
 function fyLabel(d) { const y = +String(d).slice(0, 4), m = +String(d).slice(5, 7), a = m >= 4 ? y : y - 1; return 'FY ' + a + '-' + String(a + 1).slice(2); }
@@ -134,7 +135,7 @@ function footer() {
   f.innerHTML = '<span>' + fyLabel(S.today) + ' · as of ' + esc(fmtL(S.today)) + (DEMO ? ' · sample data, changes stay in this tab' : ' · checked with the Sheet ' + (ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : 'over an hour ago')) + '</span>' +
     (DEMO ? '<button type="button" data-act="reset">Reset the sample data</button>' : '<button type="button" data-act="refresh">Refresh now</button>') +
     (!DEMO && S.passcode ? '<button type="button" data-act="lock">Lock editing on this device</button>' : '') +
-    (S.who ? '<span>Saving as ' + esc(S.who) + '</span>' : '');
+    (S.who ? '<span>Saving as ' + esc(S.who) + '</span>' : '') + (standalone() ? '' : '<a href="#install">Install Pace</a>');
 }
 // Redraw without losing what someone is typing or where the cursor is
 function keepInputs(root, fn) {
@@ -150,13 +151,14 @@ function render(intro) {
   S.route = parse();
   const app = $('#app');
   app.classList.remove('intro');
-  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople }[S.route.name];
+  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
   keepInputs(app, () => {
     try { app.innerHTML = v(); }
     catch (e) { console.error(e); app.innerHTML = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="acts"><a class="btn" href="#today">Go to Today</a></div></div>'; }
   });
   if (intro && !reduced) { void app.offsetWidth; app.classList.add('intro'); }
-  dock(); syncPill(); footer();
+  document.body.classList.remove('gated');
+  dock(); syncPill(); footer(); phoneChrome();
   document.title = (S.route.name === 'goal' && M.g[S.route.id] ? M.g[S.route.id].title + ' · ' : '') + 'Pace · Goal Tracker';
   playPrev();
 }
@@ -196,14 +198,16 @@ function viewToday() {
   }).join('') + '<button type="button" class="card gcard rise newcard" data-act="plan" style="--i:' + goals.length + '">' +
     '<span class="nc">' + icon('plus', 34) + '</span><b>Plan a new goal</b><span>Start from the finish line</span></button>';
   const past = D.goals.filter(g => g.state !== 'Active');
-  return '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h1>' + esc(b.head) + '</h1><p class="lede">' + b.lines.join(' ') + '</p></section>' +
-    '<div class="sec"><h2>Goals, nearest finish first</h2><span class="aside">Outer ring is time used, inner ring is work done</span></div>' +
-    '<div class="goals">' + cards + '</div>' + ribbon(goals) +
-    '<div class="two"><section><div class="sec"><h2>Who to nudge</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>' +
-    '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(D.updates.filter(u => !u.goal || isActive(u.goal)).slice(0, 6), true) + '</div></section></div>' +
-    '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Open the horizon</a></div>' + week() +
-    (past.length ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
-      past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '');
+  const hero = '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h1>' + esc(b.head) + '</h1><p class="lede">' + b.lines.join(' ') + '</p></section>';
+  const goalsH = '<div class="sec"><h2>Goals, nearest finish first</h2><span class="aside wide">Outer ring is time used, inner ring is work done</span></div><div class="goals">' + cards + '</div>';
+  const nudgeH = '<section><div class="sec"><h2>Who to nudge</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>';
+  const feedH = '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(D.updates.filter(u => !u.goal || isActive(u.goal)).slice(0, 6), true) + '</div></section>';
+  const pastH = past.length ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
+    past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '';
+  // On a phone: the goals slide sideways, then who to nudge, the week and the latest news, one under another
+  if (phone()) return hero + goalsH + nudgeH + '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Horizon</a></div>' + weekPhone() + feedH + pastH;
+  return hero + goalsH + ribbon(goals) + '<div class="two">' + nudgeH + feedH + '</div>' +
+    '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Open the horizon</a></div>' + week() + pastH;
 }
 function ribbon(goals) {
   if (!goals.length) return '';
@@ -238,14 +242,28 @@ function eventsOn(d, st) {
   D.tasks.forEach(t => { if (!t.done && !t.cancelled && t.currentDeadline === d && isActive(t.goal) && inSt(t)) ev.push({ k: 'task', t: t.title, id: t.id, g: t.goal, a: t.type === 'Approval' }); });
   return ev;
 }
+const evBtn = e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + '</button>'
+  : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>';
 function week() {
   let h = '';
   for (let i = 0; i < 7; i++) {
     const d = L.addDays(S.today, i), w = dow(d), ev = eventsOn(d);
     h += '<div class="day' + (i === 0 ? ' today' : w === 0 || w === 6 ? ' wknd' : '') + '"><div><div class="dn">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYN[w]) + '</div><div class="dd num">' + P(d).d + '</div></div>' +
-      ev.map(e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + '</button>' : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>').join('') + '</div>';
+      ev.map(evBtn).join('') + '</div>';
   }
   return '<div class="card week rise">' + h + '</div>';
+}
+// On a phone the week is a short list: only the days that have something due, and always today
+function weekPhone() {
+  let h = '', any = false;
+  for (let i = 0; i < 7; i++) {
+    const d = L.addDays(S.today, i), ev = eventsOn(d);
+    if (!ev.length && i) continue;
+    any = any || ev.length > 0;
+    h += '<div class="pday' + (i === 0 ? ' today' : '') + '"><div class="pd"><b>' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYF[dow(d)]) + '</b><span class="num">' + fmt(d) + '</span></div><div class="pev">' +
+      (ev.length ? ev.map(evBtn).join('') : '<span class="faint">Nothing due today</span>') + '</div></div>';
+  }
+  return '<div class="card pweek rise">' + h + (any ? '' : '<p class="faint" style="margin:0;padding:4px 0 2px;font-size:14px">Nothing else is due this week.</p>') + '</div>';
 }
 
 // ================================================================ Goal
@@ -276,16 +294,25 @@ function viewGoal() {
       return '<button class="stab' + (st === x ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (st === x) + '" data-state="' + esc(x) + '">' + '<span class="tone-' + tone(b.health) + '" style="width:10px;height:10px;border-radius:50%;background:var(--tone);margin-left:4px" aria-hidden="true"></span>' + esc(x || 'All states') + ' <span class="d">' + esc(sub) + '</span></button>';
     }).join('') + '</div>';
   }
-  h += journey(g, ms.filter(inSt), tasks);
-  if (hold) h += inWay(hold, g);
   const loose = tasks.filter(t => !t.milestone || !M.m[t.milestone]);
-  h += '<div class="cols"><div>' + ms.filter(inSt).map((m, i) => chapter(m, i, tasks.filter(t => t.milestone === m.id))).join('') +
+  const chaptersH = ms.filter(inSt).map((m, i) => chapter(m, i, tasks.filter(t => t.milestone === m.id))).join('') +
     (loose.length ? chapter({ id: '', goal: g0.id, title: 'Not in a milestone', due: '' }, ms.length, loose) : '') +
     (!ms.length && !loose.length ? '<div class="card empty"><h3>Start at the finish line</h3><p>Add the last milestone first, then ask what must be true before it. Add the tasks behind each one.</p><div class="acts"><button class="btn primary" type="button" data-act="addms" data-goal="' + esc(g0.id) + '">' + icon('flag', 15) + 'Add the last milestone</button><button class="btn" type="button" data-act="addtask" data-goal="' + esc(g0.id) + '">Add a task</button></div></div>'
-      : '<button class="btn" type="button" style="border-style:dashed" data-act="addms" data-goal="' + esc(g0.id) + '">' + icon('plus', 15) + 'Add milestone</button>') +
-    '</div><aside class="card story"><h3>Story so far</h3><div class="feed">' + feed(showAll ? ups : ups.slice(0, 8), false) + '</div>' +
+      : '<button class="btn" type="button" style="border-style:dashed" data-act="addms" data-goal="' + esc(g0.id) + '">' + icon('plus', 15) + 'Add milestone</button>');
+  const storyH = '<aside class="card story"><h3>Story so far</h3><div class="feed">' + feed(showAll ? ups : ups.slice(0, 8), false) + '</div>' +
     (ups.length > 8 ? '<button class="linkb more" type="button" data-act="story" data-goal="' + esc(g0.id) + '">' + (showAll ? 'Show fewer' : 'Show all ' + ups.length + ' updates') + '</button>' : '') +
-    '<form class="compose" data-form="update" data-goal="' + esc(g0.id) + '"><label class="lbl" for="upd" style="margin-top:0;display:block">Post an update for the team</label><textarea id="upd" name="text" placeholder="What changed? What is next?"></textarea><div class="r"><button class="btn sm primary" type="submit">Post</button></div></form></aside></div>';
+    '<form class="compose" data-form="update" data-goal="' + esc(g0.id) + '"><label class="lbl" for="upd" style="margin-top:0;display:block">Post an update for the team</label><textarea id="upd" name="text" placeholder="What changed? What is next?"></textarea><div class="r"><button class="btn sm primary" type="submit">Post</button></div></form></aside>';
+  // On a phone: what is in the way comes first, then one of three views: the journey (top to bottom), the tasks, the story
+  if (phone()) {
+    const tab = S.gtab || 'journey', live = tasks.filter(t => !t.cancelled);
+    if (hold) h += inWay(hold, g);
+    h += '<div class="tabs3" role="tablist" aria-label="Goal view">' + [['journey', 'Journey', ''], ['tasks', 'Tasks', live.filter(t => t.done).length + '/' + live.length], ['story', 'Story', ups.length || '']].map(x =>
+      '<button type="button" role="tab" data-gtab="' + x[0] + '" aria-selected="' + (tab === x[0]) + '"' + (tab === x[0] ? ' class="on"' : '') + '>' + x[1] + (x[2] !== '' ? ' <span class="c num">' + x[2] + '</span>' : '') + '</button>').join('') + '</div>';
+    return h + (tab === 'tasks' ? '<div class="gtasks">' + chaptersH + '</div>' : tab === 'story' ? storyH : journeyV(g, ms.filter(inSt), tasks));
+  }
+  h += journey(g, ms.filter(inSt), tasks);
+  if (hold) h += inWay(hold, g);
+  h += '<div class="cols"><div>' + chaptersH + '</div>' + storyH + '</div>';
   return h;
 }
 function journey(g, ms, tasks) {
@@ -343,10 +370,12 @@ function checkBtn(t) {
   const to = on ? (t.type === 'Approval' ? 'Waiting' : 'In progress') : (t.type === 'Approval' ? 'Approved' : 'Done');
   return '<button class="' + cls + '" type="button" data-set="' + esc(t.id) + '" data-to="' + to + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Mark not done: ' : (t.type === 'Approval' ? 'Mark approved: ' : 'Mark done: ')) + esc(t.title) + '">' + icon('check', 14, ' stroke-width="2.6"') + '</button>';
 }
+// On a phone the owner and date columns do not fit, so they go on a small line under the title
+const mline = t => '<div class="mline">' + esc([t.owner || 'No owner', t.done || t.cancelled || !t.currentDeadline ? '' : 'due ' + fmt(t.currentDeadline)].filter(Boolean).join(' · ')) + '</div>';
 function row(t, showGoal) {
   const g = M.g[t.goal], gg = g && (g.states || []).length > 1 && t.states.length ? t.states.map(stateTag).join('') : '';
   return '<div class="row' + (t.done ? ' isdone' : '') + '" data-row="' + esc(t.id) + '">' + checkBtn(t) + '<div><button class="tt" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button>' + gg + sub(t) +
-    (showGoal && g ? '<div class="gtag">' + ring(g, 16, { center: false, now: false }) + esc(g.title) + '</div>' : '') + '</div>' + who(t.owner, 24) +
+    (showGoal && g ? '<div class="gtag">' + ring(g, 16, { center: false, now: false }) + esc(g.title) + '</div>' : '') + (phone() ? mline(t) : '') + '</div>' + who(t.owner, 24) +
     '<span class="due num">' + esc(fmt(t.currentDeadline)) + '</span><button class="st tone-' + stTone(t.status) + '" type="button" data-menu="' + esc(t.id) + '" aria-label="Status: ' + esc(t.status) + '. Change status">' + esc(t.status) + '</button></div>';
 }
 function chainRow(ch) {
