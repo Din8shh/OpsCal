@@ -51,7 +51,7 @@ function toast(msg, opts) {
   const mo = el.querySelector('.mo'); if (mo) mo.onclick = () => { el.classList.remove('on'); opts.more.fn(); };
   el.querySelector('.tx').onclick = () => el.classList.remove('on');
   el.classList.add('on'); clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.remove('on'), opts.error ? 9000 : opts.more ? 8000 : opts.undo ? 6500 : 4200);
+  if (!opts.stay) toastT = setTimeout(() => el.classList.remove('on'), opts.error ? 9000 : opts.more ? 8000 : opts.undo ? 6500 : 4200);
 }
 function spark(x, y) {
   if (reduced) return;
@@ -101,7 +101,7 @@ let palSel = 0, palItems = [], palFrom = null;
 function openPalette() {
   const el = $('#palette'); palFrom = document.activeElement; el.hidden = false;
   el.innerHTML = '<div class="pal" role="dialog" aria-modal="true" aria-label="Jump to"><div class="q"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>' +
-    '<input id="palq" placeholder="Jump to a goal, task or person, or type what to do" autocomplete="off" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palres"><kbd>esc</kbd></div><div class="res" id="palres" role="listbox"></div></div>';
+    '<input id="palq" placeholder="Jump to a goal, task or person, or type what to do" autocomplete="off" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palres"><kbd>esc</kbd><button type="button" class="palx" data-palx="1">Cancel</button></div><div class="res" id="palres" role="listbox"></div></div>';
   palSel = 0; palDraw(''); $('#palq').focus();
 }
 function palDraw(q) {
@@ -267,7 +267,7 @@ function openReview() {
   const cover = '<section class="slide" aria-label="Cover"><div><svg width="220" height="220" viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)">' + goals.slice(0, 5).map((g, i) => '<circle cx="60" cy="60" r="' + (55 - i * 9) + '" fill="none" stroke="#2A2C33" stroke-width="6"/><circle class="tone-' + tone(g.health) + '" cx="60" cy="60" r="' + (55 - i * 9) + '" fill="none" stroke="var(--tone)" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="' + (g.pct || 0) + ' 100" style="animation:draw 1.4s var(--spring) ' + (i * 120) + 'ms both"/>').join('') + '</g></svg></div>' +
     '<div><div class="muted" style="font-size:18px">Weekly review · ' + DAYF[dow(S.today)] + ' ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h2 style="margin-top:10px">' + (goals.length ? word(goals.length) + ' goal' + (goals.length === 1 ? '' : 's') + ' in motion.' : 'No active goals yet.') + '</h2><div class="facts">' +
     ['On track', 'At risk', 'Off track'].map(h => '<div class="tone-' + tone(h) + '"><b style="color:var(--tone-ink)">' + goals.filter(g => g.health === h).length + '</b>' + h + '</div>').join('') + '<div><b>' + att.length + '</b>waiting on someone</div></div>' +
-    '<p class="muted" style="margin-top:28px">Confidential goals are always left out of the review. Use the arrow keys to move.</p></div></section>';
+    '<p class="muted" style="margin-top:28px">Confidential goals are always left out of the review. ' + (phone() ? 'Swipe, or use the arrows below, to move.' : 'Use the arrow keys to move.') + '</p></div></section>';
   const slides = [cover].concat(goals.map(g => {
     const s = say(g), hold = g.holdupId && M.t[g.holdupId], nm = g.nextMilestoneId && M.m[g.nextMilestoneId];
     const holdWhy = hold ? String(hold.status === 'Blocked' ? hold.delayReason || 'Blocked' : hold.attention ? hold.attention.why || hold.attention.badge : hold.lateText || '').replace(/\.$/, '') : '';
@@ -311,6 +311,7 @@ document.addEventListener('click', e => {
   const d = c.dataset;
   if (!c.closest('#pop') && !d.menu && !d.marks) closePop();
   if (d.pi !== undefined) { palGo(+d.pi); return; }
+  if (d.palx) { closePalette(); return; }
   if (d.set) { e.preventDefault(); closePop(); quickStatus(d.set, d.to, popFrom && document.contains(popFrom) ? popFrom : c); return; }
   if (d.menu) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else statusMenu(c); return; }
   if (d.marks) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else marksMenu(c); return; }
@@ -330,10 +331,15 @@ document.addEventListener('click', e => {
   if (d.addperson !== undefined) { S.newTeam = false; openSheet('person:new:' + d.addperson); setTimeout(() => { const f = $('#pName'); if (f) f.focus(); }, 80); return; }
   if (d.addteam !== undefined) { openSheet('team:new'); setTimeout(() => { const f = $('#tName'); if (f) f.focus(); }, 80); return; }
   if (d.editperson !== undefined) { S.sheetMode = 'edit'; renderSheet(); setTimeout(() => { const f = $('#pName'); if (f) f.focus(); }, 60); return; }
+  if (d.gtab) { S.gtab = d.gtab; render(false); return; }
+  if (d.gotoms !== undefined) { S.gtab = 'tasks'; render(false); const el = document.getElementById('ms-' + d.gotoms); if (el) el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); return; }
+  if (d.look) { setLook(d.look); return; }
+  if (d.itab) { S.itab = d.itab; render(false); return; }
   if (d.plnav) { plNav(+d.plnav); return; }
   if (d.plrm !== undefined) { plRead(); PL.ms.splice(+d.plrm, 1); drawPlan(); return; }
   if (d.rv) { rv(+d.rv); return; }
-  if (d.act) { e.preventDefault(); act(d.act, d, c); return; }
+  if (d.act) { e.preventDefault(); if (S.sheet === 'new' && c.closest('#sheet')) closeSheet(); act(d.act, d, c); return; }
+  if (c.id === 'installChip') { openSheet('install'); return; }
   if (c.id === 'newBtn') { openPlan(); return; }
   if (c.id === 'jumpBtn') { openPalette(); return; }
   if (c.id === 'reviewBtn') { openReview(); return; }
@@ -362,6 +368,14 @@ function act(a, d, c) {
     case 'refresh': return refreshNow();
     case 'lock': return lockEditing();
     case 'reset': return resetDemo();
+    case 'new': return openSheet('new');
+    case 'review': return openReview();
+    case 'conftoggle': return setConf(!S.showConf);
+    case 'install': return openSheet('install');
+    case 'installnow': return promptInstall();
+    case 'installlater': store.set(INST.later, String(Date.now())); closeSheet(); return toast('You can install Pace any time from You, at the top right.');
+    case 'installadded': store.set(INST.added, '1'); closeSheet(); phoneChrome(); return toast('Open Pace from your Home Screen from now on.');
+    case 'postupdate': { S.gtab = 'story'; if (d.goal && location.hash !== '#goal-' + d.goal) { location.hash = 'goal-' + d.goal; } else render(false); setTimeout(() => { const t = $('#upd'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 120); return; }
   }
 }
 $('#scrim').addEventListener('click', () => closeSheet());
@@ -389,6 +403,7 @@ document.addEventListener('submit', e => {
     return;
   }
   if (k === 'person') { savePerson(f); return; }
+  if (k === 'who') { saveWho(f); return; }
   if (k === 'team') { saveTeam(f); return; }
   if (k === 'plms') { plRead(); plAddMs(f); return; }
 });
@@ -458,8 +473,9 @@ addEventListener('hashchange', () => { closePop(); if (S.sheet) closeSheet(); cl
 
 // ================================================================ start
 function gate(wrong) {
-  $('#dock').innerHTML = ''; $('#foot').innerHTML = ''; syncPill();
-  $('#app').innerHTML = '<form class="card gate" id="gateForm"><h1>Welcome to the goal tracker</h1><p class="muted" style="margin:0">Enter the view code your team shared with you. You only need to do this once on this device.</p>' +
+  $('#dock').innerHTML = ''; $('#foot').innerHTML = ''; syncPill(); document.body.classList.add('gated');
+  $('#app').innerHTML = '<form class="card gate" id="gateForm"><h1>Welcome to Pace</h1><p class="muted" style="margin:0">Enter the view code your team shared with you. You only need to do this once on this device.</p>' +
+    (standalone() && IOS ? '<p class="msg info" style="margin:0">The app on your Home Screen keeps its own copy, apart from Safari, so it asks for the code once more.</p>' : '') +
     (wrong ? '<div class="msg err" role="alert">That code did not work. Check it and try again.</div>' : '') +
     '<label class="f"><span class="fl">View code</span><input type="password" name="code" autocomplete="current-password" required></label><button class="btn primary" type="submit" style="justify-content:center">Open the tracker</button>' +
     '<p class="faint" style="margin:0;font-size:13px">Have the edit passcode? The view code still opens the tracker, and you are asked for the passcode on your first change.</p></form>';
@@ -468,6 +484,7 @@ function gate(wrong) {
 }
 function localToday() { const d = new Date(), p = n => (n < 10 ? '0' : '') + n; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
 function start() {
+  registerSW();
   const kb = $('#kbdK'); if (kb && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) kb.textContent = '⌘K';
   if (DEMO) { load().then(() => render(true)); return; }
   // 1. the copy kept on this device, drawn at once
@@ -484,7 +501,8 @@ function start() {
   }, e => {
     S.prev = null;
     if (e && e.gate) return gate(e.wrong);
-    if (c) { syncPill(); footer(); toast((e && e.message || 'Could not reach the Sheet.') + ' Showing the copy saved on this device.', { error: true }); return; }
+    // with no connection the line above the page already says so; other problems get a message
+    if (c) { syncPill(); footer(); if (!S.offline) toast((e && e.message || 'Could not reach the Sheet.') + ' Showing the copy saved on this device.', { error: true }); return; }
     $('#app').innerHTML = '<div class="card empty"><h3>We could not load the tracker</h3><p>' + esc(e && e.message || 'Check your internet connection, then try again.') + '</p><div class="acts"><button class="btn primary" type="button" id="retry">Try again</button></div></div>';
     $('#retry').onclick = () => { $('#app').innerHTML = ''; start(); };
   });

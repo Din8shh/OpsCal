@@ -158,6 +158,8 @@ function learnIds(mine, theirs) {
 // Changes not yet confirmed by the Sheet are shown on top of what it last sent
 function replayPending() { pending.forEach(p => { try { GoalActions.run(S.base, p.action, remap(p.data), p.ctx); } catch (e) {} }); }
 function save(action, data) {
+  // With no signal nothing can reach the Sheet, so say so at once instead of showing a change that would be undone
+  if (!DEMO && navigator.onLine === false) return Promise.reject(new Error('No signal, so nothing was changed. Try again when you are back online.'));
   return unlock().then(() => {
     const prev = S.base, next = clone(S.base), ctx = { today: S.today, now: nowStamp(), who: S.who || (DEMO ? 'You' : '') };
     const snap = GoalActions.snapshot(next);
@@ -327,7 +329,7 @@ function parse() {
   if (h.indexOf('goal-') === 0 && h.length > 5) return { name: 'goal', id: h.slice(5) };
   if (h.indexOf('goal/') === 0) return { name: 'goal', id: h.split('/')[1] }; // links from the earlier design
   if (h === 'tasks') h = 'work';
-  if (['work', 'calendar', 'people'].indexOf(h) >= 0) return { name: h };
+  if (['work', 'calendar', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
   return { name: 'today' };
 }
 function dock() {
@@ -348,6 +350,7 @@ function syncPill() {
   const el = $('#sync'); if (!el) return;
   el.className = 'sync' + (S.saving ? ' busy' : DEMO ? ' demo' : S.offline ? ' off' : '');
   el.innerHTML = S.saving ? '<i></i><span>Saving…</span>' : DEMO ? '<i></i><span>Sample data</span>' : S.offline ? '<i></i><span>Offline</span>' : S.base ? '<i></i><span>Saved</span>' : '';
+  netbar();
   el.title = S.saving ? 'Saving your change to the Google Sheet' : DEMO ? 'Changes stay in this tab' : S.offline ? 'Could not reach the Sheet. Showing the last copy on this device.' : 'Everything is saved in the Google Sheet';
 }
 function fyLabel(d) { const y = +String(d).slice(0, 4), m = +String(d).slice(5, 7), a = m >= 4 ? y : y - 1; return 'FY ' + a + '-' + String(a + 1).slice(2); }
@@ -357,7 +360,7 @@ function footer() {
   f.innerHTML = '<span>' + fyLabel(S.today) + ' · as of ' + esc(fmtL(S.today)) + (DEMO ? ' · sample data, changes stay in this tab' : ' · checked with the Sheet ' + (ago < 1 ? 'just now' : ago < 60 ? ago + ' min ago' : 'over an hour ago')) + '</span>' +
     (DEMO ? '<button type="button" data-act="reset">Reset the sample data</button>' : '<button type="button" data-act="refresh">Refresh now</button>') +
     (!DEMO && S.passcode ? '<button type="button" data-act="lock">Lock editing on this device</button>' : '') +
-    (S.who ? '<span>Saving as ' + esc(S.who) + '</span>' : '');
+    (S.who ? '<span>Saving as ' + esc(S.who) + '</span>' : '') + (standalone() ? '' : '<a href="#install">Install Pace</a>');
 }
 // Redraw without losing what someone is typing or where the cursor is
 function keepInputs(root, fn) {
@@ -373,13 +376,14 @@ function render(intro) {
   S.route = parse();
   const app = $('#app');
   app.classList.remove('intro');
-  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople }[S.route.name];
+  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
   keepInputs(app, () => {
     try { app.innerHTML = v(); }
     catch (e) { console.error(e); app.innerHTML = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="acts"><a class="btn" href="#today">Go to Today</a></div></div>'; }
   });
   if (intro && !reduced) { void app.offsetWidth; app.classList.add('intro'); }
-  dock(); syncPill(); footer();
+  document.body.classList.remove('gated');
+  dock(); syncPill(); footer(); phoneChrome();
   document.title = (S.route.name === 'goal' && M.g[S.route.id] ? M.g[S.route.id].title + ' · ' : '') + 'Pace · Goal Tracker';
   playPrev();
 }
@@ -419,14 +423,16 @@ function viewToday() {
   }).join('') + '<button type="button" class="card gcard rise newcard" data-act="plan" style="--i:' + goals.length + '">' +
     '<span class="nc">' + icon('plus', 34) + '</span><b>Plan a new goal</b><span>Start from the finish line</span></button>';
   const past = D.goals.filter(g => g.state !== 'Active');
-  return '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h1>' + esc(b.head) + '</h1><p class="lede">' + b.lines.join(' ') + '</p></section>' +
-    '<div class="sec"><h2>Goals, nearest finish first</h2><span class="aside">Outer ring is time used, inner ring is work done</span></div>' +
-    '<div class="goals">' + cards + '</div>' + ribbon(goals) +
-    '<div class="two"><section><div class="sec"><h2>Who to nudge</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>' +
-    '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(D.updates.filter(u => !u.goal || isActive(u.goal)).slice(0, 6), true) + '</div></section></div>' +
-    '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Open the horizon</a></div>' + week() +
-    (past.length ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
-      past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '');
+  const hero = '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h1>' + esc(b.head) + '</h1><p class="lede">' + b.lines.join(' ') + '</p></section>';
+  const goalsH = '<div class="sec"><h2>Goals, nearest finish first</h2><span class="aside wide">Outer ring is time used, inner ring is work done</span></div><div class="goals">' + cards + '</div>';
+  const nudgeH = '<section><div class="sec"><h2>Who to nudge</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>';
+  const feedH = '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(D.updates.filter(u => !u.goal || isActive(u.goal)).slice(0, 6), true) + '</div></section>';
+  const pastH = past.length ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
+    past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '';
+  // On a phone: the goals slide sideways, then who to nudge, the week and the latest news, one under another
+  if (phone()) return hero + goalsH + nudgeH + '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Horizon</a></div>' + weekPhone() + feedH + pastH;
+  return hero + goalsH + ribbon(goals) + '<div class="two">' + nudgeH + feedH + '</div>' +
+    '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Open the horizon</a></div>' + week() + pastH;
 }
 function ribbon(goals) {
   if (!goals.length) return '';
@@ -461,14 +467,28 @@ function eventsOn(d, st) {
   D.tasks.forEach(t => { if (!t.done && !t.cancelled && t.currentDeadline === d && isActive(t.goal) && inSt(t)) ev.push({ k: 'task', t: t.title, id: t.id, g: t.goal, a: t.type === 'Approval' }); });
   return ev;
 }
+const evBtn = e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + '</button>'
+  : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>';
 function week() {
   let h = '';
   for (let i = 0; i < 7; i++) {
     const d = L.addDays(S.today, i), w = dow(d), ev = eventsOn(d);
     h += '<div class="day' + (i === 0 ? ' today' : w === 0 || w === 6 ? ' wknd' : '') + '"><div><div class="dn">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYN[w]) + '</div><div class="dd num">' + P(d).d + '</div></div>' +
-      ev.map(e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + '</button>' : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>').join('') + '</div>';
+      ev.map(evBtn).join('') + '</div>';
   }
   return '<div class="card week rise">' + h + '</div>';
+}
+// On a phone the week is a short list: only the days that have something due, and always today
+function weekPhone() {
+  let h = '', any = false;
+  for (let i = 0; i < 7; i++) {
+    const d = L.addDays(S.today, i), ev = eventsOn(d);
+    if (!ev.length && i) continue;
+    any = any || ev.length > 0;
+    h += '<div class="pday' + (i === 0 ? ' today' : '') + '"><div class="pd"><b>' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYF[dow(d)]) + '</b><span class="num">' + fmt(d) + '</span></div><div class="pev">' +
+      (ev.length ? ev.map(evBtn).join('') : '<span class="faint">Nothing due today</span>') + '</div></div>';
+  }
+  return '<div class="card pweek rise">' + h + (any ? '' : '<p class="faint" style="margin:0;padding:4px 0 2px;font-size:14px">Nothing else is due this week.</p>') + '</div>';
 }
 
 // ================================================================ Goal
@@ -499,16 +519,25 @@ function viewGoal() {
       return '<button class="stab' + (st === x ? ' on' : '') + '" type="button" role="tab" aria-selected="' + (st === x) + '" data-state="' + esc(x) + '">' + '<span class="tone-' + tone(b.health) + '" style="width:10px;height:10px;border-radius:50%;background:var(--tone);margin-left:4px" aria-hidden="true"></span>' + esc(x || 'All states') + ' <span class="d">' + esc(sub) + '</span></button>';
     }).join('') + '</div>';
   }
-  h += journey(g, ms.filter(inSt), tasks);
-  if (hold) h += inWay(hold, g);
   const loose = tasks.filter(t => !t.milestone || !M.m[t.milestone]);
-  h += '<div class="cols"><div>' + ms.filter(inSt).map((m, i) => chapter(m, i, tasks.filter(t => t.milestone === m.id))).join('') +
+  const chaptersH = ms.filter(inSt).map((m, i) => chapter(m, i, tasks.filter(t => t.milestone === m.id))).join('') +
     (loose.length ? chapter({ id: '', goal: g0.id, title: 'Not in a milestone', due: '' }, ms.length, loose) : '') +
     (!ms.length && !loose.length ? '<div class="card empty"><h3>Start at the finish line</h3><p>Add the last milestone first, then ask what must be true before it. Add the tasks behind each one.</p><div class="acts"><button class="btn primary" type="button" data-act="addms" data-goal="' + esc(g0.id) + '">' + icon('flag', 15) + 'Add the last milestone</button><button class="btn" type="button" data-act="addtask" data-goal="' + esc(g0.id) + '">Add a task</button></div></div>'
-      : '<button class="btn" type="button" style="border-style:dashed" data-act="addms" data-goal="' + esc(g0.id) + '">' + icon('plus', 15) + 'Add milestone</button>') +
-    '</div><aside class="card story"><h3>Story so far</h3><div class="feed">' + feed(showAll ? ups : ups.slice(0, 8), false) + '</div>' +
+      : '<button class="btn" type="button" style="border-style:dashed" data-act="addms" data-goal="' + esc(g0.id) + '">' + icon('plus', 15) + 'Add milestone</button>');
+  const storyH = '<aside class="card story"><h3>Story so far</h3><div class="feed">' + feed(showAll ? ups : ups.slice(0, 8), false) + '</div>' +
     (ups.length > 8 ? '<button class="linkb more" type="button" data-act="story" data-goal="' + esc(g0.id) + '">' + (showAll ? 'Show fewer' : 'Show all ' + ups.length + ' updates') + '</button>' : '') +
-    '<form class="compose" data-form="update" data-goal="' + esc(g0.id) + '"><label class="lbl" for="upd" style="margin-top:0;display:block">Post an update for the team</label><textarea id="upd" name="text" placeholder="What changed? What is next?"></textarea><div class="r"><button class="btn sm primary" type="submit">Post</button></div></form></aside></div>';
+    '<form class="compose" data-form="update" data-goal="' + esc(g0.id) + '"><label class="lbl" for="upd" style="margin-top:0;display:block">Post an update for the team</label><textarea id="upd" name="text" placeholder="What changed? What is next?"></textarea><div class="r"><button class="btn sm primary" type="submit">Post</button></div></form></aside>';
+  // On a phone: what is in the way comes first, then one of three views: the journey (top to bottom), the tasks, the story
+  if (phone()) {
+    const tab = S.gtab || 'journey', live = tasks.filter(t => !t.cancelled);
+    if (hold) h += inWay(hold, g);
+    h += '<div class="tabs3" role="tablist" aria-label="Goal view">' + [['journey', 'Journey', ''], ['tasks', 'Tasks', live.filter(t => t.done).length + '/' + live.length], ['story', 'Story', ups.length || '']].map(x =>
+      '<button type="button" role="tab" data-gtab="' + x[0] + '" aria-selected="' + (tab === x[0]) + '"' + (tab === x[0] ? ' class="on"' : '') + '>' + x[1] + (x[2] !== '' ? ' <span class="c num">' + x[2] + '</span>' : '') + '</button>').join('') + '</div>';
+    return h + (tab === 'tasks' ? '<div class="gtasks">' + chaptersH + '</div>' : tab === 'story' ? storyH : journeyV(g, ms.filter(inSt), tasks));
+  }
+  h += journey(g, ms.filter(inSt), tasks);
+  if (hold) h += inWay(hold, g);
+  h += '<div class="cols"><div>' + chaptersH + '</div>' + storyH + '</div>';
   return h;
 }
 function journey(g, ms, tasks) {
@@ -566,10 +595,12 @@ function checkBtn(t) {
   const to = on ? (t.type === 'Approval' ? 'Waiting' : 'In progress') : (t.type === 'Approval' ? 'Approved' : 'Done');
   return '<button class="' + cls + '" type="button" data-set="' + esc(t.id) + '" data-to="' + to + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Mark not done: ' : (t.type === 'Approval' ? 'Mark approved: ' : 'Mark done: ')) + esc(t.title) + '">' + icon('check', 14, ' stroke-width="2.6"') + '</button>';
 }
+// On a phone the owner and date columns do not fit, so they go on a small line under the title
+const mline = t => '<div class="mline">' + esc([t.owner || 'No owner', t.done || t.cancelled || !t.currentDeadline ? '' : 'due ' + fmt(t.currentDeadline)].filter(Boolean).join(' · ')) + '</div>';
 function row(t, showGoal) {
   const g = M.g[t.goal], gg = g && (g.states || []).length > 1 && t.states.length ? t.states.map(stateTag).join('') : '';
   return '<div class="row' + (t.done ? ' isdone' : '') + '" data-row="' + esc(t.id) + '">' + checkBtn(t) + '<div><button class="tt" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button>' + gg + sub(t) +
-    (showGoal && g ? '<div class="gtag">' + ring(g, 16, { center: false, now: false }) + esc(g.title) + '</div>' : '') + '</div>' + who(t.owner, 24) +
+    (showGoal && g ? '<div class="gtag">' + ring(g, 16, { center: false, now: false }) + esc(g.title) + '</div>' : '') + (phone() ? mline(t) : '') + '</div>' + who(t.owner, 24) +
     '<span class="due num">' + esc(fmt(t.currentDeadline)) + '</span><button class="st tone-' + stTone(t.status) + '" type="button" data-menu="' + esc(t.id) + '" aria-label="Status: ' + esc(t.status) + '. Change status">' + esc(t.status) + '</button></div>';
 }
 function chainRow(ch) {
@@ -605,6 +636,7 @@ function viewWork() {
     '<div class="wfilters">' + (states.length > 1 ? '<select class="select" id="wstate" aria-label="State"><option value="">All states</option>' + states.map(x => '<option' + (w.state === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' : '') +
     '<label class="search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="wq" type="search" placeholder="Search tasks, people, goals" value="' + esc(w.q) + '" aria-label="Search tasks"></label></div></div>' +
     (owners.length ? '<div class="faces" role="group" aria-label="Filter by person"><button class="face' + (!w.person ? ' on' : '') + '" type="button" data-person="" title="Everyone" aria-pressed="' + !w.person + '" style="width:36px;height:36px;display:grid;place-items:center;background:var(--soft);font-size:12px;font-weight:600">All</button>' + owners.map(n => '<button class="face' + (w.person === n ? ' on' : '') + '" type="button" data-person="' + esc(n) + '" title="' + esc(n) + '" aria-label="' + esc(n) + '" aria-pressed="' + (w.person === n) + '">' + avatar(n, 32) + '</button>').join('') + '</div>' : '') +
+    (phone() && list.length && w.seg !== 'done' && !store.get('gt.swiped') ? '<p class="swhint">' + icon('arrow', 14) + 'Swipe a task right to finish it, or left to nudge its owner.</p>' : '') +
     (w.person ? '<p style="margin-top:10px" class="muted">Showing work owned by <b style="color:var(--ink)">' + esc(w.person) + '</b>. <button class="linkb" type="button" data-person="">Show everyone</button></p>' : '') +
     '<div class="card" style="margin-top:18px;overflow:hidden">' + (list.length ? groups.filter(gr => gr[1].length).map(gr => '<div class="wgroup"><h3>' + gr[0] + ' · ' + gr[1].length + '</h3>' + gr[1].map(t => row(t, true)).join('') + '</div>').join('')
       : '<p style="padding:40px;text-align:center" class="muted">' + (D.tasks.length ? 'Nothing here. Try another filter.' : 'No tasks yet. Open a goal and add the work behind each milestone.') + '</p>') + '</div>';
@@ -687,8 +719,8 @@ function viewHorizon() {
     const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : (e.a ? APL : '') + esc(e.t)) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (e.id && M.t[e.id].owner ? ' · ' + (e.a ? 'with ' : '') + esc(M.t[e.id].owner) : '') + '</span></span>' + (e.id ? '<span class="st tone-' + stTone(M.t[e.id].status) + '">' + esc(M.t[e.id].status) + '</span>' : '<span></span>');
     ag += e.id ? '<button class="ag" type="button" data-open="' + esc(e.id) + '">' + inner + '</button>' : '<a href="#goal-' + esc(e.g) + '">' + inner + '</a>';
   });
-  return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div>' + MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '') + '</div>').join('') + '</div>' +
-    '<div style="position:relative">' + lanes + '<div style="position:absolute;inset:0 0 0 220px;pointer-events:none"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
+  return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div' + (phone() ? ' title="' + MONTH[m[1] - 1] + ' ' + m[0] + '"' : '') + '>' + (phone() ? MON[m[1] - 1].slice(0, months.length > 8 ? 1 : 3) : MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '')) + '</div>').join('') + '</div>' +
+    '<div style="position:relative">' + lanes + '<div class="hzl"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
     '<div class="sec"><h2>Coming up in the next five weeks</h2></div><div class="card agenda">' + (ag || '<p class="muted" style="padding:20px 0">Nothing due.</p>') + '</div>';
 }
 
@@ -730,7 +762,9 @@ function renderSheet() {
   if (!S.sheet || !D) return;
   const el = $('#sheet');
   keepInputs(el, () => {
-    if (S.sheet === 'team:new') teamSheet();
+    if (S.sheet === 'new') newSheet();
+    else if (S.sheet === 'install') installSheet();
+    else if (S.sheet === 'team:new') teamSheet();
     else if (S.sheet.indexOf('person:') === 0) personSheet();
     else taskSheet();
   });
@@ -1197,6 +1231,279 @@ function setConf(on, quiet) {
   render(false);
   if (!quiet) toast(on ? 'Showing confidential goals until you close this tab. Turn it off before sharing your screen.' : 'Confidential goals hidden');
 }
+// ---- 4-phone.js
+// ================================================================ phone, installing, the installed app
+// The phone shows the same pages. Where a page needs another shape on a small screen, its view asks phone();
+// the rest is CSS (the "phone" part of pace.css). Desktop and tablet layouts do not change.
+const phoneMQ = matchMedia('(max-width: 640px)');
+const phone = () => phoneMQ.matches;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const UA = navigator.userAgent || '';
+const IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ANDROID = /Android/i.test(UA);
+const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const device = () => IOS ? 'iphone' : ANDROID ? 'android' : 'computer';
+const browserName = () => /SamsungBrowser/.test(UA) ? 'Samsung Internet' : /EdgA?\/|EdgiOS/.test(UA) ? 'Edge' : /Firefox|FxiOS/.test(UA) ? 'Firefox' : /CriOS|Chrome\//.test(UA) ? 'Chrome' : /Safari/.test(UA) ? 'Safari' : 'this browser';
+const INST = { later: 'gt.installLater', added: 'gt.installAdded' };
+const userSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/></svg>';
+const appIcon = '<span class="appic" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="none" stroke="var(--track)" stroke-width="2.4"/><path d="M13 2a11 11 0 0 1 10.6 8" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round"/><circle cx="13" cy="13" r="6.2" fill="none" stroke="var(--ok)" stroke-width="3.4" stroke-dasharray="26 40" stroke-linecap="round" transform="rotate(-90 13 13)"/></svg></span>';
+phoneMQ.addEventListener && phoneMQ.addEventListener('change', () => { if (D) refresh(); });
+
+// ---- installing. Chrome offers the install with an event (kept by index.html if it comes early); Safari never does.
+let bip = window.GT_BIP || null, offered = false;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); bip = e; window.GT_BIP = e; phoneChrome(); if (S.sheet === 'install') renderSheet(); if (S.route.name === 'install') render(false); });
+addEventListener('appinstalled', () => {
+  bip = null; window.GT_BIP = null; store.set(INST.added, '1');
+  if (S.sheet === 'install') closeSheet();
+  phoneChrome(); if (S.route.name === 'install' || S.route.name === 'you') render(false);
+  toast('Pace is installed. Open it from your home screen.');
+});
+const canPrompt = () => !!(bip || window.GT_BIP) && !standalone();
+const canOfferInstall = () => !inFrame && !standalone() && (ANDROID || IOS) && !store.get(INST.added);
+function promptInstall() {
+  const p = bip || window.GT_BIP;
+  if (!p) { closeSheet(); location.hash = 'install'; return; }
+  bip = null; window.GT_BIP = null; // Chrome lets each offer be used once
+  try {
+    p.prompt();
+    (p.userChoice || Promise.resolve({})).then(c => {
+      if (c && c.outcome === 'accepted') { store.set(INST.added, '1'); closeSheet(); }
+      phoneChrome(); if (S.sheet === 'install') renderSheet(); if (S.route.name === 'install') render(false);
+    }, () => {});
+  } catch (e) { location.hash = 'install'; }
+}
+// Shown by itself on Android and iPhone, a moment after the goals appear; "Not now" waits a week
+function offerInstall() {
+  if (!D || !phone() || !canOfferInstall() || S.route.name === 'install') return;
+  if (Date.now() - (+store.get(INST.later) || 0) < 7 * 864e5) return;
+  if (S.sheet || dlg.open || $('#unlock').open || !$('#plan').hidden || !$('#review').hidden || !$('#palette').hidden) { setTimeout(offerInstall, 20000); return; }
+  store.set(INST.later, String(Date.now())); // once a week at most, however it is closed
+  openSheet('install');
+}
+const STEPS = {
+  android: { label: 'Android', steps: ['Open this site in Chrome and tap the ⋮ menu at the top right.', 'Tap Install app. Some phones call it Add to home screen.', 'Tap Install. Pace appears on your home screen and in your app list.'],
+    other: 'Samsung Internet: tap the ☰ menu, then Add page to, then Home screen. Firefox: tap the ⋮ menu, then Install. If Pace is already installed, the menu says Open app instead.' },
+  iphone: { label: 'iPhone', steps: ['Open this site in Safari.', 'Tap Share. On iOS 26 it is inside the ••• button next to the address bar.', 'Scroll down and tap Add to Home Screen.', 'Keep Open as Web App on, then tap Add.'],
+    other: 'Chrome on iPhone: tap Share in the address bar, then Add to Home Screen. iPad works the same way as iPhone.' },
+  computer: { label: 'Computer', steps: ['In Chrome or Edge, click the install icon at the right end of the address bar. In Chrome it is also in the ⋮ menu, under Cast, save and share.', 'Click Install. Pace opens in its own window.', 'Find it in your Start menu, Dock or app list from now on.'],
+    other: 'Safari on a Mac: choose File, then Add to Dock.' }
+};
+const stepList = list => '<ol class="isteps">' + list.map((t, i) => '<li><b>' + (i + 1) + '</b><span>' + esc(t) + '</span></li>').join('') + '</ol>';
+function installSheet() {
+  const dev = device(), can = canPrompt();
+  let b, f;
+  if (dev === 'iphone') {
+    b = '<div class="ihead">' + appIcon + '<div><h2>Put Pace on your Home Screen</h2><span>Three taps in Safari. It then opens like an app.</span></div></div>' + stepList(STEPS.iphone.steps.slice(1)) +
+      '<p class="faint inote">The Home Screen app keeps its own copy, apart from Safari, so it asks for the view code once more. <a href="#install">Using Chrome, or another phone?</a></p>';
+    f = '<button class="btn sm" type="button" data-act="installlater">Later</button><div class="r"><button class="btn sm primary" type="button" data-act="installadded">I\'ve added it</button></div>';
+  } else {
+    b = '<div class="ihead">' + appIcon + '<div><h2>Install Pace</h2><span>Free · uses this same site</span></div></div>' +
+      '<ul class="ibens"><li>' + icon('arrow', 16) + '<span>On your home screen. Opens full screen, without the browser bars.</span></li><li>' + icon('clock', 16) + '<span>Opens in a second and shows your last copy at once, even on a weak signal.</span></li><li>' + icon('check', 16) + '<span>No app store and no sign-up. Same view code, same data.</span></li></ul>' +
+      (dev === 'android' ? '<div class="lbl">' + (can ? 'Or do it yourself in Chrome' : 'Install it from Chrome\'s menu') + '</div>' + stepList(['Tap the ⋮ menu at the top right of Chrome.', STEPS.android.steps[1]]) : '') +
+      '<p class="faint inote">' + (dev === 'android' ? 'If Pace is already installed, the menu says Open app instead. ' : '') + '<a href="#install">Other phones and browsers</a></p>';
+    f = '<button class="btn sm" type="button" data-act="installlater">Not now</button><div class="r">' + (can ? '<button class="btn sm primary" type="button" data-act="installnow">' + icon('up', 15) + 'Install</button>' : '<a class="btn sm" href="#install">Show me how</a>') + '</div>';
+  }
+  $('#sheet').innerHTML = '<div class="sh"><span>Install</span><button class="x" type="button" data-close="sheet" aria-label="Close">' + icon('x', 18) + '</button></div><div class="sb">' + b + '</div><div class="sf">' + f + '</div>';
+}
+function viewInstall() {
+  const here = device(), dev = S.itab || here, cur = STEPS[dev], what = here === 'computer' ? 'computer' : 'phone';
+  const status = standalone() ? 'You are using the installed app on this ' + what + '.' : 'This ' + what + ': ' + STEPS[here].label + ', ' + browserName() + '. ' + (store.get(INST.added) ? 'Pace is already installed here.' : 'Not installed yet.');
+  return '<a class="back" href="' + (phone() ? '#you' : '#today') + '">' + icon('back', 16) + (phone() ? 'You' : 'Today') + '</a>' +
+    '<section class="hero"><div class="eyebrow">Install</div><h1>Install Pace</h1><p class="lede">Pace works in any browser. Installed, it sits on your home screen or in your app list and opens in a second, even on a weak signal.</p></section>' +
+    '<div class="card istat">' + appIcon + '<span>' + esc(status) + '</span>' + (canPrompt() ? '<button class="btn primary sm" type="button" data-act="installnow">' + icon('up', 15) + 'Install</button>' : '') + '</div>' +
+    '<div class="tabs3" role="tablist" aria-label="Device">' + ['android', 'iphone', 'computer'].map(k => '<button type="button" role="tab" data-itab="' + k + '" aria-selected="' + (dev === k) + '"' + (dev === k ? ' class="on"' : '') + '>' + STEPS[k].label + '</button>').join('') + '</div>' +
+    '<div class="card isteps-card">' + stepList(cur.steps) + '<p class="muted inote">' + esc(cur.other) + '</p></div>' +
+    '<p class="faint inote" style="margin-top:14px">' + (dev === 'iphone' ? 'On iPhone the Home Screen app keeps its own copy, apart from Safari: it asks for the view code once more, and for your name and the edit passcode on your first change.' : 'The installed app uses the same view code and the same data as the browser.') + '</p>';
+}
+
+// ---- You: name, look, refresh, install and the switches that live in the header and footer on a computer
+function viewYou() {
+  const n = S.base.goals.filter(g => L.yes(g.confidential) && (g.state || 'Active') === 'Active').length;
+  const look = document.documentElement.getAttribute('data-theme') || 'auto';
+  const ago = S.loadedAt ? Math.floor((new Date() - S.loadedAt) / 60000) : 0;
+  // a row is a link, a button, or (with no attributes) plain text
+  const row = (attrs, ic, t, s, end) => { const tag = !attrs ? 'div' : attrs.indexOf('href=') === 0 ? 'a' : 'button';
+    return '<' + tag + (tag === 'button' ? ' type="button"' : '') + ' class="yrow" ' + attrs + '><i>' + ic + '</i><span><b>' + t + '</b>' + (s ? '<span>' + s + '</span>' : '') + '</span>' + (end !== undefined ? end : '<span class="chev" aria-hidden="true">›</span>') + '</' + tag + '>'; };
+  let h = '<section class="hero"><div class="eyebrow">You</div><h1>' + (S.who ? esc(S.who) : 'You and this device') + '</h1><p class="lede">Settings for this ' + (phone() ? 'phone' : 'device') + '. Nothing here changes the Google Sheet.</p></section>';
+  h += '<form class="card yname" data-form="who">' + (S.who ? avatar(S.who, 40) : '<span class="av" style="width:40px;height:40px;background:var(--soft);color:var(--faint)">' + userSvg + '</span>') +
+    '<label class="f"><span class="fl">Your name <span class="hint">shown next to your updates and changes</span></span><input id="youName" name="who" value="' + esc(S.who) + '" list="dl-you" autocomplete="name" placeholder="Your name">' + peopleList('dl-you') + '</label><button class="btn sm" type="submit">Save</button></form>';
+  h += '<div class="card ylist">' +
+    (standalone() ? row('', icon('check', 18), 'Pace is installed', 'You are using the app from your ' + (IOS ? 'Home Screen' : 'home screen or app list'), '') : row('href="#install"', icon('up', 18), 'Install Pace on this ' + (phone() ? 'phone' : 'device'), 'Steps for Android, iPhone and computers')) +
+    (n || S.showConf ? row('data-act="conftoggle" role="switch" aria-checked="' + S.showConf + '"', icon(S.showConf ? 'eye' : 'lock', 18), 'Show confidential goals', S.showConf ? 'Showing now. Turn it off before sharing your screen.' : plural(n, 'goal') + ' hidden. Turns off when you close Pace.', '<span class="sw' + (S.showConf ? ' on' : '') + '" aria-hidden="true"></span>') : '') +
+    '<div class="yrow"><i>' + icon('eye', 18) + '</i><span><b>Look</b><span>Auto follows your ' + (phone() ? 'phone' : 'device') + '</span></span><span class="tabs3 sm" role="group" aria-label="Look">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(x => '<button type="button" data-look="' + x[0] + '" aria-pressed="' + (look === x[0]) + '"' + (look === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</span></div>' +
+    (DEMO ? row('data-act="reset"', icon('refresh', 18), 'Reset the sample data', 'Changes here stay in this tab') : row('data-act="refresh"', icon('refresh', 18), 'Refresh now', 'Checked with the Sheet ' + (ago < 1 ? 'just now' : ago < 60 ? plural(ago, 'minute') + ' ago' : 'over an hour ago'))) +
+    row('data-act="review"', icon('spark', 18), 'Review mode', 'Swipe through the goals full screen. Confidential goals stay out.') +
+    (DEMO ? '' : S.passcode ? '<div class="yrow"><i>' + icon('lock', 18) + '</i><span><b>Edit passcode</b><span>Saved on this ' + (phone() ? 'phone' : 'device') + '</span></span><button class="btn sm" type="button" data-act="lock">Forget</button></div>'
+      : '<div class="yrow"><i>' + icon('lock', 18) + '</i><span><b>Edit passcode</b><span>Not entered yet. You are asked on your first change.</span></span></div>') +
+    '</div><p class="faint" style="margin:14px 4px 0;font-size:13px">Pace · ' + fyLabel(S.today) + ' · ' + (DEMO ? 'sample data' : 'data from the team\'s Google Sheet') + '</p>';
+  return h;
+}
+function saveWho(f) {
+  const n = f.elements.who.value.trim();
+  if (!n) { toast('Add your name so the team knows who made each change.', { error: true }); return; }
+  S.who = n; store.set(LS.who, n); render(false); toast('Saved. Your changes now show ' + n + (/[.!?]$/.test(n) ? '' : '.'));
+}
+function metaTheme() {
+  const t = document.documentElement.getAttribute('data-theme');
+  $$('meta[name="theme-color"]').forEach(m => { const dark = /dark/.test(m.getAttribute('media') || ''); m.setAttribute('content', t === 'dark' || (!t && dark) ? '#0D0E11' : '#F6F6F4'); });
+}
+function setLook(t) {
+  const root = document.documentElement;
+  if (t === 'light' || t === 'dark') { store.set('gt.theme', t); root.setAttribute('data-theme', t); } else { store.del('gt.theme'); root.removeAttribute('data-theme'); }
+  metaTheme(); render(false);
+}
+
+// ---- the phone's own chrome: tab bar, You button, Install button, offline line
+function phoneChrome() {
+  const r = S.route.name, tab = r === 'goal' ? 'today' : r;
+  $$('#tabbar a').forEach(a => { const on = a.dataset.r === tab; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const y = $('#youBtn');
+  if (y) { y.innerHTML = S.who ? avatar(S.who, 36) : userSvg; y.classList.toggle('on', r === 'you' || r === 'install'); y.title = (S.who ? S.who + ': ' : '') + 'you and settings'; }
+  const ic = $('#installChip'); if (ic) ic.hidden = !canOfferInstall();
+  if (!offered && D) { offered = true; setTimeout(offerInstall, 2500); }
+}
+function netbar() {
+  const el = $('#netbar'); if (!el) return;
+  const off = !DEMO && !!S.base && (S.offline || navigator.onLine === false);
+  el.hidden = !off;
+  if (!off) { el.innerHTML = ''; return; }
+  const at = S.loadedAt, p = n => (n < 10 ? '0' : '') + n, hm = at ? p(at.getHours()) + ':' + p(at.getMinutes()) : '';
+  const when = !at ? '' : at.toDateString() === new Date().toDateString() ? hm + ' today' : at.getDate() + ' ' + MON[at.getMonth()] + ', ' + hm;
+  el.innerHTML = icon('alert', 16) + '<span>' + (navigator.onLine === false ? 'No signal.' : 'Can\'t reach the Google Sheet.') + ' You are seeing the copy saved on this device' + (when ? ' at ' + esc(when) : '') + '. Changes can be saved again once you are back online.</span><button type="button" data-act="refresh">Try again</button>';
+}
+addEventListener('offline', () => { netbar(); syncPill(); });
+addEventListener('online', () => netbar());
+
+// ---- the + button: everything that can be added, in one list
+function newSheet() {
+  const g = S.route.name === 'goal' && M.g[S.route.id], ga = g ? ' data-goal="' + esc(g.id) + '"' : '';
+  const it = (attrs, ic, t, s) => '<button class="nw" type="button" ' + attrs + '><i>' + icon(ic, 20) + '</i><span><b>' + t + '</b><span>' + s + '</span></span></button>';
+  $('#sheet').innerHTML = '<div class="sh"><span>' + (g ? 'Add to ' + esc(g.title) : 'Add something') + '</span><button class="x" type="button" data-close="sheet" aria-label="Close">' + icon('x', 18) + '</button></div><div class="sb"><div class="nwl">' +
+    it('data-act="plan"', 'flag', 'Plan a new goal', 'Start at the finish line and work back') +
+    it('data-act="addtask"' + ga, 'plus', 'Add a task', 'Who does what, by when') +
+    it('data-act="addchain"' + ga, 'approve', 'Add an approval chain', 'Head office, Business Head, Finance') +
+    it('data-act="addms"' + ga, 'ms', 'Add a milestone', 'A checkpoint on the way to a goal') +
+    (g ? it('data-act="postupdate"' + ga, 'note', 'Post an update', 'Tell the team what changed') : '') +
+    it('data-addperson=""', 'HR', 'Add a person or team', 'So they show up in every picker') + '</div></div>';
+}
+
+// ---- a goal's journey from top to bottom: milestones, open approvals, overdue work, Today, the target
+function journeyV(g, ms, tasks) {
+  const items = ms.map(m => ({ d: m.due || '9999-12-31', k: 'ms', m })).concat(markList(tasks).map(t => ({ d: t.currentDeadline, k: 'mk', t })));
+  items.push({ d: S.today, k: 'today' });
+  if (g.target) items.push({ d: g.target, k: 'target' });
+  const late = g.plannedFinish && g.target && g.plannedFinish > g.target;
+  if (late) items.push({ d: g.plannedFinish, k: 'fore' });
+  const rank = { today: 0, mk: 1, ms: 2, target: 3, fore: 4 };
+  items.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : rank[a.k] - rank[b.k]);
+  const ti = items.findIndex(x => x.k === 'today'), gi = items.findIndex(x => x.k === 'target'), fi = items.findIndex(x => x.k === 'fore');
+  const seg = a => a + 1 <= ti ? 'past' : late && a >= gi && a + 1 <= fi ? 'late' : 'fut'; // the stretch from row a to row a + 1
+  const rows = items.map((x, i) => {
+    const cls = 'r u-' + (i ? seg(i - 1) : 'none') + ' d-' + (i < items.length - 1 ? seg(i) : 'none');
+    if (x.k === 'today') return '<div class="' + cls + ' now"><span class="dt">Today</span><span class="mk"><i class="me"></i></span><span class="tx"><span class="s">' + Math.round(timePct(g)) + '% of the time used · ' + (g.doneCount || 0) + ' of ' + plural(g.total || 0, 'task') + ' done</span></span><span></span></div>';
+    if (x.k === 'target') return '<div class="' + cls + '"><span class="dt">' + fmt(x.d) + '</span><span class="mk tg">' + icon('flag', 16, ' stroke-width="2.2"') + '</span><span class="tx"><b>Target</b><span class="s">' + (g.state !== 'Active' ? esc(g.state) : late ? 'Forecast ' + fmt(g.plannedFinish) + ', ' + plural(-g.daysToSpare, 'day') + ' after it' : g.plannedFinish ? (g.daysToSpare > 0 ? plural(g.daysToSpare, 'day') + ' to spare' : 'Right on the target') : 'No forecast yet') + '</span></span><span></span></div>';
+    if (x.k === 'fore') return '<div class="' + cls + ' fore"><span class="dt">' + fmt(x.d) + '</span><span class="mk"><i class="fd"></i></span><span class="tx"><b>Forecast finish</b><span class="s">' + plural(-g.daysToSpare, 'day') + ' after the target</span></span><span></span></div>';
+    if (x.k === 'mk') {
+      const t = x.t, ap = t.type === 'Approval', od = t.overdueBy > 0;
+      return '<button type="button" class="' + cls + '" data-open="' + esc(t.id) + '"><span class="dt' + (od ? ' red' : '') + '">' + fmt(t.currentDeadline) + '</span><span class="mk"><i class="dot' + (ap ? ' ap' : '') + (od ? ' od' : '') + '"></i></span>' +
+        '<span class="tx"><b>' + (ap ? APL : '') + esc(t.title) + '</b><span class="s">' + esc([t.owner ? (ap ? 'with ' : '') + t.owner : ap ? 'no approver yet' : 'no owner', ap ? t.status.toLowerCase() + (t.statusDays ? ' ' + plural(t.statusDays, 'day') : '') : t.status === 'Blocked' ? 'blocked' : ''].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="rt' + (od ? ' red' : '') + '">' + (od ? '+' + t.overdueBy + ' d' : '') + '</span></button>';
+    }
+    const m = x.m, live = D.tasks.filter(t => t.milestone === m.id && !t.cancelled), done = live.filter(t => t.done).length;
+    const s = m.done ? 'Reached' : m.late ? 'Running late: ' + msLateWhy(m, true) : m.due ? dueWords(L.diff(m.due, S.today)) + ' · ' + plural(live.length, 'task') : plural(live.length, 'task');
+    return '<button type="button" class="' + cls + '" data-gotoms="' + esc(m.id) + '"><span class="dt">' + (m.due ? fmt(m.due) : '') + '</span><span class="mk"><span class="o' + (m.done ? ' done' : m.late ? ' bad' : m.atRisk ? ' warn' : '') + '">' + (m.done ? icon('check', 12, ' stroke-width="2.8"') : '') + '</span></span>' +
+      '<span class="tx"><b>' + esc(m.title) + '</b><span class="s' + (m.late && !m.done ? ' amber' : '') + '">' + esc(s) + '</span></span><span class="rt">' + done + '/' + live.length + '</span></button>';
+  }).join('');
+  return '<section class="card vj" aria-label="Journey from today to the target, with milestones, open approvals and overdue work">' + rows + '</section>';
+}
+
+// ---- swipe a task row: right to finish it, left to nudge its owner
+let sw = null, swallow = 0;
+document.addEventListener('pointerdown', e => {
+  if (!phone() || e.button > 0 || sw) return;
+  const row = e.target.closest && e.target.closest('#app .row[data-row]');
+  if (!row || e.target.closest('input, textarea, select')) return;
+  sw = { row, id: row.dataset.row, x: e.clientX, y: e.clientY, dx: 0, on: false, pid: e.pointerId };
+});
+document.addEventListener('pointermove', e => {
+  if (!sw || e.pointerId !== sw.pid) return;
+  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+  if (!sw.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } // a scroll, not a swipe
+    if (Math.abs(dx) < 12) return;
+    const t = M.t[sw.id]; if (!t) { sw = null; return; }
+    sw.on = true; sw.t = t; sw.right = !t.done && !t.cancelled; sw.left = !!t.owner;
+    const par = sw.row.parentElement; sw.par = par; sw.parPos = par.style.position; if (getComputedStyle(par).position === 'static') par.style.position = 'relative';
+    const bg = document.createElement('div'); bg.className = 'swbg'; bg.setAttribute('aria-hidden', 'true');
+    bg.style.top = sw.row.offsetTop + 'px'; bg.style.height = sw.row.offsetHeight + 'px';
+    bg.innerHTML = '<span class="go">' + icon('check', 18, ' stroke-width="2.4"') + (t.type === 'Approval' ? 'Approve' : 'Done') + '</span><span class="nd">Nudge ' + esc(firstName(t.owner)) + icon('bell', 18) + '</span>';
+    par.insertBefore(bg, sw.row); sw.bg = bg; sw.row.classList.add('swiping');
+  }
+  let d = dx;
+  if ((d > 0 && !sw.right) || (d < 0 && !sw.left)) d = d / 5; // it resists where there is nothing to do
+  sw.dx = d; sw.row.style.transform = 'translateX(' + d + 'px)';
+  const armed = (d > 80 && sw.right) ? 'go' : (d < -80 && sw.left) ? 'nd' : '';
+  if (armed !== (sw.armed || '')) { sw.armed = armed; if (armed && navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} }
+  sw.bg.className = 'swbg ' + (d > 0 ? 'r' : 'l') + (armed ? ' armed' : '');
+});
+function endSwipe(commit) {
+  const s = sw; sw = null; if (!s || !s.on) return;
+  swallow = Date.now();
+  const done = () => { s.row.classList.remove('swiping'); s.row.style.transform = ''; s.row.style.transition = ''; if (s.bg.parentNode) s.bg.remove(); if (s.par) s.par.style.position = s.parPos; };
+  s.row.style.transition = 'transform .25s var(--ease)'; s.row.style.transform = '';
+  setTimeout(done, 260);
+  if (!commit || !s.armed) return;
+  store.set('gt.swiped', '1');
+  if (s.armed === 'go') quickStatus(s.id, s.t.type === 'Approval' ? 'Approved' : 'Done', s.row.querySelector('.check') || s.row);
+  else nudge(s.t.owner);
+}
+document.addEventListener('pointerup', e => { if (sw && e.pointerId === sw.pid) endSwipe(true); });
+document.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.pid) endSwipe(false); });
+document.addEventListener('click', e => { if (Date.now() - swallow < 400) { e.preventDefault(); e.stopPropagation(); swallow = 0; } }, true);
+
+// ---- pull the bottom sheet down by its top bar to close it
+let sd = null;
+$('#sheet').addEventListener('pointerdown', e => {
+  if (!phone() || e.button > 0 || !e.target.closest('.sh') || e.target.closest('button, a')) return;
+  sd = { y: e.clientY, pid: e.pointerId, dy: 0 }; $('#sheet').style.transition = 'none';
+  try { $('#sheet').setPointerCapture(e.pointerId); } catch (x) {}
+});
+$('#sheet').addEventListener('pointermove', e => { if (!sd || e.pointerId !== sd.pid) return; sd.dy = Math.max(0, e.clientY - sd.y); $('#sheet').style.transform = 'translateY(' + sd.dy + 'px)'; });
+const sheetUp = e => {
+  if (!sd || e.pointerId !== sd.pid) return;
+  const far = sd.dy > 90; sd = null;
+  const el = $('#sheet'); el.style.transition = ''; el.style.transform = '';
+  if (far) closeSheet();
+};
+$('#sheet').addEventListener('pointerup', sheetUp);
+$('#sheet').addEventListener('pointercancel', sheetUp);
+
+// ---- the installed app's files: kept on the device by sw.js, checked for a newer version after each start
+let swOn = false, lastShellCheck = 0, updShown = false;
+function registerSW() {
+  metaTheme();
+  if (swOn || !('serviceWorker' in navigator) || !/^(https:|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(location.href)) return;
+  swOn = true;
+  const sc = navigator.serviceWorker, had = !!sc.controller;
+  sc.addEventListener('message', e => { if (e.data && e.data.type === 'updated') newVersion(); });
+  sc.addEventListener('controllerchange', () => { if (had) newVersion(); });
+  const go = () => sc.register('sw.js').then(() => checkShell(), () => {});
+  if (document.readyState === 'complete') go(); else addEventListener('load', go);
+}
+// Ask sw.js to compare its files with the site. Only after the page has loaded, so a page never mixes versions.
+function checkShell() {
+  const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!c || (lastShellCheck && Date.now() - lastShellCheck < 30 * 60 * 1000)) return;
+  lastShellCheck = Date.now(); c.postMessage('check');
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && swOn) checkShell(); });
+function newVersion() {
+  if (updShown) return; updShown = true;
+  toast('A newer Pace is ready. It takes a second.', { stay: true, more: { label: 'Reload', fn: () => {
+    if (S.saving || pending.length) { updShown = false; toast('Saving your change first. Reload in a moment.'); setTimeout(newVersion, 4000); return; }
+    location.reload();
+  } } });
+}
 // ---- 5-rest.js
 
 // ================================================================ nudge: a ready message, sent by the person themselves
@@ -1251,7 +1558,7 @@ function toast(msg, opts) {
   const mo = el.querySelector('.mo'); if (mo) mo.onclick = () => { el.classList.remove('on'); opts.more.fn(); };
   el.querySelector('.tx').onclick = () => el.classList.remove('on');
   el.classList.add('on'); clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.remove('on'), opts.error ? 9000 : opts.more ? 8000 : opts.undo ? 6500 : 4200);
+  if (!opts.stay) toastT = setTimeout(() => el.classList.remove('on'), opts.error ? 9000 : opts.more ? 8000 : opts.undo ? 6500 : 4200);
 }
 function spark(x, y) {
   if (reduced) return;
@@ -1301,7 +1608,7 @@ let palSel = 0, palItems = [], palFrom = null;
 function openPalette() {
   const el = $('#palette'); palFrom = document.activeElement; el.hidden = false;
   el.innerHTML = '<div class="pal" role="dialog" aria-modal="true" aria-label="Jump to"><div class="q"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>' +
-    '<input id="palq" placeholder="Jump to a goal, task or person, or type what to do" autocomplete="off" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palres"><kbd>esc</kbd></div><div class="res" id="palres" role="listbox"></div></div>';
+    '<input id="palq" placeholder="Jump to a goal, task or person, or type what to do" autocomplete="off" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palres"><kbd>esc</kbd><button type="button" class="palx" data-palx="1">Cancel</button></div><div class="res" id="palres" role="listbox"></div></div>';
   palSel = 0; palDraw(''); $('#palq').focus();
 }
 function palDraw(q) {
@@ -1467,7 +1774,7 @@ function openReview() {
   const cover = '<section class="slide" aria-label="Cover"><div><svg width="220" height="220" viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)">' + goals.slice(0, 5).map((g, i) => '<circle cx="60" cy="60" r="' + (55 - i * 9) + '" fill="none" stroke="#2A2C33" stroke-width="6"/><circle class="tone-' + tone(g.health) + '" cx="60" cy="60" r="' + (55 - i * 9) + '" fill="none" stroke="var(--tone)" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="' + (g.pct || 0) + ' 100" style="animation:draw 1.4s var(--spring) ' + (i * 120) + 'ms both"/>').join('') + '</g></svg></div>' +
     '<div><div class="muted" style="font-size:18px">Weekly review · ' + DAYF[dow(S.today)] + ' ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h2 style="margin-top:10px">' + (goals.length ? word(goals.length) + ' goal' + (goals.length === 1 ? '' : 's') + ' in motion.' : 'No active goals yet.') + '</h2><div class="facts">' +
     ['On track', 'At risk', 'Off track'].map(h => '<div class="tone-' + tone(h) + '"><b style="color:var(--tone-ink)">' + goals.filter(g => g.health === h).length + '</b>' + h + '</div>').join('') + '<div><b>' + att.length + '</b>waiting on someone</div></div>' +
-    '<p class="muted" style="margin-top:28px">Confidential goals are always left out of the review. Use the arrow keys to move.</p></div></section>';
+    '<p class="muted" style="margin-top:28px">Confidential goals are always left out of the review. ' + (phone() ? 'Swipe, or use the arrows below, to move.' : 'Use the arrow keys to move.') + '</p></div></section>';
   const slides = [cover].concat(goals.map(g => {
     const s = say(g), hold = g.holdupId && M.t[g.holdupId], nm = g.nextMilestoneId && M.m[g.nextMilestoneId];
     const holdWhy = hold ? String(hold.status === 'Blocked' ? hold.delayReason || 'Blocked' : hold.attention ? hold.attention.why || hold.attention.badge : hold.lateText || '').replace(/\.$/, '') : '';
@@ -1511,6 +1818,7 @@ document.addEventListener('click', e => {
   const d = c.dataset;
   if (!c.closest('#pop') && !d.menu && !d.marks) closePop();
   if (d.pi !== undefined) { palGo(+d.pi); return; }
+  if (d.palx) { closePalette(); return; }
   if (d.set) { e.preventDefault(); closePop(); quickStatus(d.set, d.to, popFrom && document.contains(popFrom) ? popFrom : c); return; }
   if (d.menu) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else statusMenu(c); return; }
   if (d.marks) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else marksMenu(c); return; }
@@ -1530,10 +1838,15 @@ document.addEventListener('click', e => {
   if (d.addperson !== undefined) { S.newTeam = false; openSheet('person:new:' + d.addperson); setTimeout(() => { const f = $('#pName'); if (f) f.focus(); }, 80); return; }
   if (d.addteam !== undefined) { openSheet('team:new'); setTimeout(() => { const f = $('#tName'); if (f) f.focus(); }, 80); return; }
   if (d.editperson !== undefined) { S.sheetMode = 'edit'; renderSheet(); setTimeout(() => { const f = $('#pName'); if (f) f.focus(); }, 60); return; }
+  if (d.gtab) { S.gtab = d.gtab; render(false); return; }
+  if (d.gotoms !== undefined) { S.gtab = 'tasks'; render(false); const el = document.getElementById('ms-' + d.gotoms); if (el) el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); return; }
+  if (d.look) { setLook(d.look); return; }
+  if (d.itab) { S.itab = d.itab; render(false); return; }
   if (d.plnav) { plNav(+d.plnav); return; }
   if (d.plrm !== undefined) { plRead(); PL.ms.splice(+d.plrm, 1); drawPlan(); return; }
   if (d.rv) { rv(+d.rv); return; }
-  if (d.act) { e.preventDefault(); act(d.act, d, c); return; }
+  if (d.act) { e.preventDefault(); if (S.sheet === 'new' && c.closest('#sheet')) closeSheet(); act(d.act, d, c); return; }
+  if (c.id === 'installChip') { openSheet('install'); return; }
   if (c.id === 'newBtn') { openPlan(); return; }
   if (c.id === 'jumpBtn') { openPalette(); return; }
   if (c.id === 'reviewBtn') { openReview(); return; }
@@ -1562,6 +1875,14 @@ function act(a, d, c) {
     case 'refresh': return refreshNow();
     case 'lock': return lockEditing();
     case 'reset': return resetDemo();
+    case 'new': return openSheet('new');
+    case 'review': return openReview();
+    case 'conftoggle': return setConf(!S.showConf);
+    case 'install': return openSheet('install');
+    case 'installnow': return promptInstall();
+    case 'installlater': store.set(INST.later, String(Date.now())); closeSheet(); return toast('You can install Pace any time from You, at the top right.');
+    case 'installadded': store.set(INST.added, '1'); closeSheet(); phoneChrome(); return toast('Open Pace from your Home Screen from now on.');
+    case 'postupdate': { S.gtab = 'story'; if (d.goal && location.hash !== '#goal-' + d.goal) { location.hash = 'goal-' + d.goal; } else render(false); setTimeout(() => { const t = $('#upd'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }, 120); return; }
   }
 }
 $('#scrim').addEventListener('click', () => closeSheet());
@@ -1589,6 +1910,7 @@ document.addEventListener('submit', e => {
     return;
   }
   if (k === 'person') { savePerson(f); return; }
+  if (k === 'who') { saveWho(f); return; }
   if (k === 'team') { saveTeam(f); return; }
   if (k === 'plms') { plRead(); plAddMs(f); return; }
 });
@@ -1658,8 +1980,9 @@ addEventListener('hashchange', () => { closePop(); if (S.sheet) closeSheet(); cl
 
 // ================================================================ start
 function gate(wrong) {
-  $('#dock').innerHTML = ''; $('#foot').innerHTML = ''; syncPill();
-  $('#app').innerHTML = '<form class="card gate" id="gateForm"><h1>Welcome to the goal tracker</h1><p class="muted" style="margin:0">Enter the view code your team shared with you. You only need to do this once on this device.</p>' +
+  $('#dock').innerHTML = ''; $('#foot').innerHTML = ''; syncPill(); document.body.classList.add('gated');
+  $('#app').innerHTML = '<form class="card gate" id="gateForm"><h1>Welcome to Pace</h1><p class="muted" style="margin:0">Enter the view code your team shared with you. You only need to do this once on this device.</p>' +
+    (standalone() && IOS ? '<p class="msg info" style="margin:0">The app on your Home Screen keeps its own copy, apart from Safari, so it asks for the code once more.</p>' : '') +
     (wrong ? '<div class="msg err" role="alert">That code did not work. Check it and try again.</div>' : '') +
     '<label class="f"><span class="fl">View code</span><input type="password" name="code" autocomplete="current-password" required></label><button class="btn primary" type="submit" style="justify-content:center">Open the tracker</button>' +
     '<p class="faint" style="margin:0;font-size:13px">Have the edit passcode? The view code still opens the tracker, and you are asked for the passcode on your first change.</p></form>';
@@ -1668,6 +1991,7 @@ function gate(wrong) {
 }
 function localToday() { const d = new Date(), p = n => (n < 10 ? '0' : '') + n; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
 function start() {
+  registerSW();
   const kb = $('#kbdK'); if (kb && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) kb.textContent = '⌘K';
   if (DEMO) { load().then(() => render(true)); return; }
   // 1. the copy kept on this device, drawn at once
@@ -1684,7 +2008,8 @@ function start() {
   }, e => {
     S.prev = null;
     if (e && e.gate) return gate(e.wrong);
-    if (c) { syncPill(); footer(); toast((e && e.message || 'Could not reach the Sheet.') + ' Showing the copy saved on this device.', { error: true }); return; }
+    // with no connection the line above the page already says so; other problems get a message
+    if (c) { syncPill(); footer(); if (!S.offline) toast((e && e.message || 'Could not reach the Sheet.') + ' Showing the copy saved on this device.', { error: true }); return; }
     $('#app').innerHTML = '<div class="card empty"><h3>We could not load the tracker</h3><p>' + esc(e && e.message || 'Check your internet connection, then try again.') + '</p><div class="acts"><button class="btn primary" type="button" id="retry">Try again</button></div></div>';
     $('#retry').onclick = () => { $('#app').innerHTML = ''; start(); };
   });
