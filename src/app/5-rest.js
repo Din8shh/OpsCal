@@ -119,7 +119,7 @@ function palDraw(q) {
     .map(p => ({ grp: 'People', html: avatar(p.person, 28) + '<span>' + esc(p.person) + '</span><span class="s">' + esc(p.role || p.team) + '</span>', go: () => openSheet('person:' + p.person) })) : [];
   const nConf = S.base.goals.filter(g => L.yes(g.confidential)).length;
   const acts = [['Plan a new goal', 'flag', () => openPlan()], ['Add a task', 'plus', () => taskForm({})], ['Add an approval chain', 'approve', () => chainForm({})], ['Add a milestone', 'ms', () => msForm({})],
-    ['Start the weekly review', 'eye', () => openReview()], ['See who to nudge', 'bell', () => { S.work.seg = 'nudge'; go('work'); }], ['Open the horizon', 'clock', () => go('calendar')],
+    ['Start the weekly review', 'eye', () => openReview()], ['See who to nudge', 'bell', () => { S.work.seg = 'nudge'; go('work'); }], ['Show the whole plan', 'clock', () => { S.home = 'tl'; sess('gt.home', 'tl'); S.zoom = 'all'; sess('gt.zoom', 'all'); go('today'); }],
     ['Add a person', 'HR', () => { S.newTeam = false; openSheet('person:new:'); }], ['Add a team', 'HR', () => openSheet('team:new')]]
     .concat(nConf ? [[S.showConf ? 'Hide confidential goals' : 'Show confidential goals', 'lock', () => setConf(!S.showConf)]] : [])
     .concat(DEMO ? [['Reset the sample data', 'refresh', resetDemo]] : [['Refresh from the Google Sheet', 'refresh', () => refreshNow()]])
@@ -313,11 +313,12 @@ document.addEventListener('click', e => {
   if (d.cell) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else { closePop(); peek(c); } return; }
   if (d.pkclose !== undefined) { closePop(true); return; }
   if (d.lens) { setLens(d.lens); return; }
-  if (d.focus !== undefined) { e.preventDefault(); closePop(); if (S.route.name === 'today' || S.route.name === 'calendar') setFocus(d.focus); else { S.focus = d.focus; sess('gt.focus', d.focus || null); go('today'); } return; }
+  if (d.focus !== undefined) { e.preventDefault(); closePop(); if (S.route.name === 'today') setFocus(d.focus); else { S.focus = d.focus; sess('gt.focus', d.focus || null); go('today'); } return; }
   if (d.gostate) { e.preventDefault(); closePop(); const p = d.gostate.split('|'); snapPrev(); if (p[1] && p[1] !== COMMON) S.stateSel[p[0]] = p[1]; else delete S.stateSel[p[0]]; S.lastGoal = p[0]; go('goal-' + p[0]); return; }
-  if (d.hzmore) { S.hzAll[d.hzmore] = !S.hzAll[d.hzmore]; render(false); return; }
-  if (d.hzt) { S.hzOpen[d.hzt] = !hzIsOpen(d.hzt); render(false); return; }
-  if (d.hzall !== undefined) { const open = d.hzall === '1'; $$('[data-hzt]').forEach(x => { S.hzOpen[x.dataset.hzt] = open; }); render(false); return; }
+  if (d.hzg) { e.preventDefault(); hzToggle(d.hzg, c); return; }
+  if (d.hzall) { e.preventDefault(); hzKeep(d.hzall, () => { S.hzAll[d.hzall] = !S.hzAll[d.hzall]; }); return; }
+  if (d.zoom) { setZoom(d.zoom); return; }
+  if (d.home) { setHome(d.home); return; }
   if (d.crunch) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else { closePop(); crunchMenu(c); } return; }
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.palx) { closePalette(); return; }

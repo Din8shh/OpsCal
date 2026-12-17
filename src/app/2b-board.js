@@ -118,13 +118,6 @@ function brief2(goals, focus) {
   return { head: word(need.length) + ' goal' + (need.length === 1 ? ' needs' : 's need') + ' you, in ' + (ns ? plural(ns, 'state') : '') + (ns && hoToo ? ' and ' : '') + (hoToo ? 'Head office' : '') + '.', lines };
 }
 
-function lensBar(cols) {
-  const opts = [''].concat(cols);
-  return '<div class="lensbar"><div class="seg" role="group" aria-label="Arrange the board">' +
-    [['goal', 'By goal'], ['state', 'By state']].map(x => '<button type="button" data-lens="' + x[0] + '" aria-pressed="' + (S.lens === x[0] && !S.focus) + '"' + (S.lens === x[0] && !S.focus ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div>' +
-    '<label class="focussel' + (S.focus ? ' on' : '') + '"><span>' + icon('eye', 15) + 'Focus</span><select data-focussel aria-label="Focus on one state">' + opts.map(s => '<option value="' + esc(s) + '"' + (s === S.focus ? ' selected' : '') + '>' + esc(s ? stName(s) : 'All states') + '</option>').join('') + '</select></label>' +
-    (S.focus ? '<button type="button" class="btn sm ghost" data-focus="">' + icon('x', 14) + 'Show all states</button>' : '') + '</div>';
-}
 function tally(cs) {
   const n = { bad: 0, warn: 0, ok: 0 }; cs.forEach(c => { const t = cellTone(c); if (n[t] !== undefined) n[t]++; });
   return '<div class="tally"><span class="tone-bad"><i></i><b class="num">' + n.bad + '</b> off track</span><span class="tone-warn"><i></i><b class="num">' + n.warn + '</b> at risk</span><span class="tone-ok"><i></i><b class="num">' + n.ok + '</b> on pace or done</span>' +
@@ -224,7 +217,7 @@ function viewToday() {
   const hero = '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + (focus ? ' · ' + esc(stName(focus)) : '') + '</div><h1>' + esc(b.head) + '</h1>' + (b.lines.length ? '<ul class="blist">' + b.lines.map(l => typeof l === 'string' ? '<li class="tone-mute"><i></i><span>' + l + '</span></li>' : '<li class="tone-' + l.tn + '"><i></i><span>' + l.h + '</span></li>').join('') + '</ul>' : '') + '</section>';
   const cellsAll = [].concat.apply([], fgoals.map(g => focus ? [cellOf(g, focus)] : goalCells(g))).filter(Boolean);
   const boardH = !goals.length ? '<div class="card empty" style="margin-top:22px"><h3>No goals in motion</h3><p>Plan a goal and every state it covers shows here.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>'
-    : lensBar(cols) + (focus ? focusList(goals, focus) : tally(cellsAll) + (phone() ? boardPhone(goals, cols) : S.lens === 'state' ? boardByState(goals, cols) : boardByGoal(goals, cols)));
+    : homeBar(cols) + (S.home === 'tl' ? horizon(goals, focus) : focus ? focusList(goals, focus) : tally(cellsAll) + (phone() ? boardPhone(goals, cols) : S.lens === 'state' ? boardByState(goals, cols) : boardByGoal(goals, cols)));
   const nudgeH = '<section><div class="sec"><h2>Who to nudge' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>';
   const ups = D.updates.filter(u => (!u.goal || isActive(u.goal)) && (!focus || (u.goal && fgoals.some(g => g.id === u.goal) && (!M.t[u.item] || inFocus(M.t[u.item], focus)))));
   const feedH = '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(ups.slice(0, 6), true) + '</div></section>';
@@ -232,7 +225,7 @@ function viewToday() {
   const pastH = past.length && !focus ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
     past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '';
   const plan = '<button class="btn" type="button" style="margin-top:14px;border-style:dashed" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button>';
-  const weekH = '<div class="sec"><h2>The next seven days' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2><a class="aside" href="#calendar">Open the horizon</a></div>';
+  const weekH = '<div class="sec"><h2>The next seven days' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2></div>';
   if (phone()) return hero + boardH + nudgeH + weekH + weekPhone(focus) + feedH + pastH;
   return hero + boardH + (goals.length && !focus ? plan : '') + '<div class="two">' + nudgeH + feedH + '</div>' + weekH + week(focus) + pastH;
 }

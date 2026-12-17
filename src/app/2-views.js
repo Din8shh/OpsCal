@@ -104,7 +104,8 @@ function parse() {
   if (h.indexOf('goal-') === 0 && h.length > 5) return { name: 'goal', id: h.slice(5) };
   if (h.indexOf('goal/') === 0) return { name: 'goal', id: h.split('/')[1] }; // links from the earlier design
   if (h === 'tasks') h = 'work';
-  if (['work', 'calendar', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
+  if (['work', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
+  // the horizon is the Today page now; old links to it land there
   return { name: 'today' };
 }
 function dock() {
@@ -151,11 +152,12 @@ function render(intro) {
   S.route = parse();
   const app = $('#app');
   app.classList.remove('intro');
-  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
+  const v = { today: viewToday, goal: viewGoal, work: viewWork, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
   keepInputs(app, () => {
     try { app.innerHTML = v(); }
     catch (e) { console.error(e); app.innerHTML = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="acts"><a class="btn" href="#today">Go to Today</a></div></div>'; }
   });
+  if (S.route.name === 'today' && S.home === 'tl') hzLayout();
   if (intro && !reduced) { void app.offsetWidth; app.classList.add('intro'); }
   document.body.classList.remove('gated');
   dock(); syncPill(); footer(); phoneChrome();

@@ -329,7 +329,8 @@ function parse() {
   if (h.indexOf('goal-') === 0 && h.length > 5) return { name: 'goal', id: h.slice(5) };
   if (h.indexOf('goal/') === 0) return { name: 'goal', id: h.split('/')[1] }; // links from the earlier design
   if (h === 'tasks') h = 'work';
-  if (['work', 'calendar', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
+  if (['work', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
+  // the horizon is the Today page now; old links to it land there
   return { name: 'today' };
 }
 function dock() {
@@ -376,11 +377,12 @@ function render(intro) {
   S.route = parse();
   const app = $('#app');
   app.classList.remove('intro');
-  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
+  const v = { today: viewToday, goal: viewGoal, work: viewWork, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
   keepInputs(app, () => {
     try { app.innerHTML = v(); }
     catch (e) { console.error(e); app.innerHTML = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="acts"><a class="btn" href="#today">Go to Today</a></div></div>'; }
   });
+  if (S.route.name === 'today' && S.home === 'tl') hzLayout();
   if (intro && !reduced) { void app.offsetWidth; app.classList.add('intro'); }
   document.body.classList.remove('gated');
   dock(); syncPill(); footer(); phoneChrome();
@@ -717,13 +719,6 @@ function brief2(goals, focus) {
   return { head: word(need.length) + ' goal' + (need.length === 1 ? ' needs' : 's need') + ' you, in ' + (ns ? plural(ns, 'state') : '') + (ns && hoToo ? ' and ' : '') + (hoToo ? 'Head office' : '') + '.', lines };
 }
 
-function lensBar(cols) {
-  const opts = [''].concat(cols);
-  return '<div class="lensbar"><div class="seg" role="group" aria-label="Arrange the board">' +
-    [['goal', 'By goal'], ['state', 'By state']].map(x => '<button type="button" data-lens="' + x[0] + '" aria-pressed="' + (S.lens === x[0] && !S.focus) + '"' + (S.lens === x[0] && !S.focus ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div>' +
-    '<label class="focussel' + (S.focus ? ' on' : '') + '"><span>' + icon('eye', 15) + 'Focus</span><select data-focussel aria-label="Focus on one state">' + opts.map(s => '<option value="' + esc(s) + '"' + (s === S.focus ? ' selected' : '') + '>' + esc(s ? stName(s) : 'All states') + '</option>').join('') + '</select></label>' +
-    (S.focus ? '<button type="button" class="btn sm ghost" data-focus="">' + icon('x', 14) + 'Show all states</button>' : '') + '</div>';
-}
 function tally(cs) {
   const n = { bad: 0, warn: 0, ok: 0 }; cs.forEach(c => { const t = cellTone(c); if (n[t] !== undefined) n[t]++; });
   return '<div class="tally"><span class="tone-bad"><i></i><b class="num">' + n.bad + '</b> off track</span><span class="tone-warn"><i></i><b class="num">' + n.warn + '</b> at risk</span><span class="tone-ok"><i></i><b class="num">' + n.ok + '</b> on pace or done</span>' +
@@ -823,7 +818,7 @@ function viewToday() {
   const hero = '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + (focus ? ' · ' + esc(stName(focus)) : '') + '</div><h1>' + esc(b.head) + '</h1>' + (b.lines.length ? '<ul class="blist">' + b.lines.map(l => typeof l === 'string' ? '<li class="tone-mute"><i></i><span>' + l + '</span></li>' : '<li class="tone-' + l.tn + '"><i></i><span>' + l.h + '</span></li>').join('') + '</ul>' : '') + '</section>';
   const cellsAll = [].concat.apply([], fgoals.map(g => focus ? [cellOf(g, focus)] : goalCells(g))).filter(Boolean);
   const boardH = !goals.length ? '<div class="card empty" style="margin-top:22px"><h3>No goals in motion</h3><p>Plan a goal and every state it covers shows here.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>'
-    : lensBar(cols) + (focus ? focusList(goals, focus) : tally(cellsAll) + (phone() ? boardPhone(goals, cols) : S.lens === 'state' ? boardByState(goals, cols) : boardByGoal(goals, cols)));
+    : homeBar(cols) + (S.home === 'tl' ? horizon(goals, focus) : focus ? focusList(goals, focus) : tally(cellsAll) + (phone() ? boardPhone(goals, cols) : S.lens === 'state' ? boardByState(goals, cols) : boardByGoal(goals, cols)));
   const nudgeH = '<section><div class="sec"><h2>Who to nudge' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>';
   const ups = D.updates.filter(u => (!u.goal || isActive(u.goal)) && (!focus || (u.goal && fgoals.some(g => g.id === u.goal) && (!M.t[u.item] || inFocus(M.t[u.item], focus)))));
   const feedH = '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(ups.slice(0, 6), true) + '</div></section>';
@@ -831,7 +826,7 @@ function viewToday() {
   const pastH = past.length && !focus ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
     past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '';
   const plan = '<button class="btn" type="button" style="margin-top:14px;border-style:dashed" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button>';
-  const weekH = '<div class="sec"><h2>The next seven days' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2><a class="aside" href="#calendar">Open the horizon</a></div>';
+  const weekH = '<div class="sec"><h2>The next seven days' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2></div>';
   if (phone()) return hero + boardH + nudgeH + weekH + weekPhone(focus) + feedH + pastH;
   return hero + boardH + (goals.length && !focus ? plan : '') + '<div class="two">' + nudgeH + feedH + '</div>' + weekH + week(focus) + pastH;
 }
@@ -1129,71 +1124,308 @@ function saveTeam(f) {
   }, e => { if (!e || !e.cancelled) out.innerHTML = '<div class="msg err" role="alert" style="margin-top:12px">' + esc(e.message || e) + '</div>'; });
 }
 // ---- 3b-horizon.js
-// ================================================================ Horizon: every goal, and every state of it, on one line of time
-// Grouped by goal (a lane for each state under it) or by state (a lane for each goal in it).
-// A strip at the top counts the deadlines in each week and flags the weeks where one person, team or state has too many.
+// ================================================================ The horizon: the Today page's picture of every goal
+// Each goal is one row on a shared line of time. Its stages (the milestones) run as a band, and under the band,
+// in words, is whatever is blocked or late, who has it, and what it holds up. Nothing needs a hover.
+// Click a goal and it opens on its own dates, so a long goal elsewhere never squeezes it: a lane per state,
+// every task on it, the blockers, and the lanes that wait on them.
 S.hzOpen = {}; S.hzAll = {};
-const tdl = x => '<i class="tdl" style="left:' + x(S.today).toFixed(2) + '%"></i>'; // the Today line, per lane, for the phone
+S.zoom = ['6w', '3m', 'all'].indexOf(sess('gt.zoom')) >= 0 ? sess('gt.zoom') : '3m';
+S.home = sess('gt.home') === 'grid' ? 'grid' : 'tl';
 const CRUNCH = 4; // deadlines in one week for one person, team or state
-function hzTrouble(key) {
-  const p = key.split(':');
-  if (p[0] === 'g') { const g = M.g[p[1]]; return !!g && goalCells(g).some(trouble); }
-  return active().some(g => { const c = cellOf(g, p[1]); return c && trouble(c); });
+const ZOOMS = [['6w', '6 weeks'], ['3m', '3 months'], ['all', 'Whole plan']];
+const pc = v => v.toFixed(3) + '%';
+const fmtS = d => { if (!d) return ''; const p = P(d); return p.d + ' ' + MON[p.m - 1]; };
+function setZoom(z) { S.zoom = z; sess('gt.zoom', z); render(false); }
+function setHome(h) { S.home = h === 'grid' ? 'grid' : 'tl'; sess('gt.home', S.home); render(false); }
+
+// ---- time scales: x(date) is a percentage of the track
+function hxScale(a, b) {
+  const span = Math.max(1, L.diff(b, a)), x = d => L.diff(d, a) / span * 100;
+  x.a = a; x.b = b; x.span = span; x.c = d => clamp(x(d), 0, 100); return x;
 }
-const hzIsOpen = key => S.hzOpen[key] !== undefined ? S.hzOpen[key] : hzTrouble(key);
-// a state's share of a goal on the time line: from its first piece of work to that state's date
-function laneSpan(c) {
-  const g = c.goal, mine = D.tasks.filter(t => t.goal === g.id && !t.cancelled && (c.state === COMMON ? inFocus(t, COMMON) : (t.statesEff || []).indexOf(c.state) >= 0));
-  const st = mine.map(t => t.start || t.due).filter(Boolean).sort()[0] || g.start || S.today;
-  return { s: g.start && g.start < st ? g.start : st, e: c.target || g.target, list: mine };
+function zoomScale(goals) {
+  const t = S.today;
+  if (S.zoom === '6w') return hxScale(L.addDays(t, -14), L.addDays(t, 42));
+  if (S.zoom === '3m') return hxScale(L.addDays(t, -21), L.addDays(t, 98));
+  let a = t, b = t;
+  goals.forEach(g => { if (g.start && g.start < a) a = g.start; [g.target, g.plannedFinish].forEach(d => { if (d && d > b) b = d; }); });
+  const pad = Math.max(4, Math.round(L.diff(b, a) * .02));
+  return hxScale(L.addDays(a, -pad), L.addDays(b, pad));
 }
-function stateMs(g, s) {
-  const n = (g.states || []).length;
-  return D.milestones.filter(m => m.goal === g.id && (s === COMMON ? (m.statesEff || []).indexOf(HO) >= 0 && (m.statesEff || []).length < n : (m.statesEff || []).indexOf(s) >= 0 && (m.statesEff || []).length < n));
+// one goal on its own dates: from its first piece of work to its last date or forecast
+function ownScale(g, lanes) {
+  let a = g.start || S.today, b = g.target || S.today;
+  const see = d => { if (d && d > b) b = d; };
+  lanes.forEach(l => l.ts.forEach(t => { const s = t.start || t.currentDeadline; if (s && s < a) a = s; see(t.currentDeadline); }));
+  see(g.plannedFinish); goalCells(g).forEach(c => { see(c.target); see(c.plannedFinish); });
+  if (S.today < a) a = S.today; if (S.today > b) b = S.today;
+  const pad = Math.max(2, Math.round(L.diff(b, a) * .025));
+  return hxScale(L.addDays(a, -pad), L.addDays(b, pad));
 }
-const msDot = (m, x, gid) => '<a class="s' + (m.done ? ' done' : m.late ? ' late' : '') + '" href="#goal-' + esc(gid) + '" style="left:' + x(m.due).toFixed(2) + '%" title="' + esc(m.title + ', ' + (m.done ? 'done' : 'by ' + fmt(m.due))) + '" aria-label="' + esc(m.title) + '"></a>';
-const flag = (d, x, tn, label, small) => '<span class="tg' + (small ? ' sm' : '') + (tn ? ' tone-' + tn : '') + '" style="left:' + x(d).toFixed(2) + '%" title="' + esc(label) + '"><svg width="' + (small ? 11 : 14) + '" height="' + (small ? 22 : 30) + '" viewBox="0 0 22 48" aria-hidden="true"><path d="M2 2v46" stroke="currentColor" stroke-width="3"/><path d="M3 3h15l-3.5 5L18 13H3z" fill="currentColor"/></svg></span>';
-// one state of one goal (or one goal in one state): its bar, its date, its forecast and its own markers
-function subLane(c, x, label, i) {
-  const sp = laneSpan(c), tn = cellTone(c), w = Math.max(.5, x(sp.e) - x(sp.s)), late = !cellDone(c) && c.plannedFinish && c.target && c.plannedFinish > c.target;
-  const own = sp.list.filter(t => c.state === COMMON || (t.statesEff || []).length < (c.goal.states || []).length || (c.goal.states || []).length < 2);
-  return '<div class="lane sub"><button type="button" class="lt" data-cell="' + esc(c.goal.id + '|' + c.state) + '">' + label + '</button><div class="lb">' + tdl(x) +
-    '<div class="bar2 tone-' + tn + '" style="left:' + x(sp.s).toFixed(2) + '%;width:' + w.toFixed(2) + '%;--w:' + (cellDone(c) ? 100 : c.pct || 0) + '%;--i:' + i + '"><i></i></div>' +
-    (late ? '<div class="lateb" style="left:' + x(c.target).toFixed(2) + '%;width:' + Math.max(.4, x(c.plannedFinish) - x(c.target)).toFixed(2) + '%" title="Forecast ' + esc(fmt(c.plannedFinish)) + ', ' + plural(-c.daysToSpare, 'day') + ' late"></div>' : '') +
-    stateMs(c.goal, c.state).map(m => msDot(m, x, c.goal.id)).join('') + markList(own).map(t => mark1(t, x(t.currentDeadline))).join('') +
-    flag(c.target, x, tn, stName(c.state) + ' date ' + fmt(c.target), true) + '</div></div>';
+const ymd1 = (y, m) => y + '-' + String(m).padStart(2, '0') + '-01';
+function monthsIn(x) { const out = [], p = P(x.a); let y = p.y, m = p.m; while (ymd1(y, m) <= x.b && out.length < 40) { out.push(ymd1(y, m)); m++; if (m > 12) { m = 1; y++; } } return out; }
+function mondaysIn(x) { const out = []; let d = L.addDays(x.a, (8 - dow(x.a)) % 7); while (d <= x.b && out.length < 80) { out.push(d); d = L.addDays(d, 7); } return out; }
+const weekly = x => x.span <= 150;
+function axisH(x) {
+  const ms = monthsIn(x).filter((m, i, a) => x(m) >= 0 || !a[i + 1] || x(a[i + 1]) > 9);
+  return '<div class="hxax" aria-hidden="true">' + ms.map((m, i) => { const p = P(m); return '<span class="am" style="left:' + pc(Math.max(0, x(m))) + '">' + MON[p.m - 1] + (p.m === 1 || i === 0 ? ' ' + p.y : '') + '</span>'; }).join('') +
+    (weekly(x) ? mondaysIn(x).map(w => '<span class="aw" style="left:' + pc(x(w)) + '">' + P(w).d + '</span>').join('') : '') +
+    (x(S.today) >= 0 && x(S.today) <= 100 ? '<span class="atd" style="left:' + pc(x(S.today)) + '">Today</span>' : '') + '</div>';
 }
-function goalGroup(g, x, i, open) {
-  const cs = goalCells(g), key = 'g:' + g.id, multi = cs.length > 1, st = g.start || S.today, w = Math.max(.5, x(g.target) - x(st));
-  const ms = D.milestones.filter(m => m.goal === g.id && (!open || stateMs(g, COMMON).indexOf(m) < 0 && !(g.states || []).some(s => stateMs(g, s).indexOf(m) >= 0)));
-  const head = '<div class="lane gl' + (open && multi ? ' open' : '') + '"><div class="lt">' + (multi ? '<button type="button" class="tog" data-hzt="' + key + '" aria-expanded="' + !!open + '" aria-label="' + (open ? 'Hide' : 'Show') + ' the states of ' + esc(g.title) + '">' + icon('arrow', 14) + '</button>' : '<span class="tog sp"></span>') +
-    '<a href="#goal-' + esc(g.id) + '">' + ring(g, 34, { center: false, now: false }) + '<span>' + esc(g.title) + lockTag(g) + '<small class="tone-' + worstTone(cs) + '">' + esc(rowSay(g)) + '</small></span></a></div><div class="lb">' + tdl(x) +
-    '<div class="bar2 tone-' + tone(g.health) + '" style="left:' + x(st).toFixed(2) + '%;width:' + w.toFixed(2) + '%;--w:' + (g.pct || 0) + '%;--i:' + i + '"><i></i></div>' +
-    ms.map(m => msDot(m, x, g.id)).join('') + (open && multi ? markList(D.tasks.filter(t => t.goal === g.id && inFocus(t, COMMON) && (g.states || []).length > 1)).map(t => mark1(t, x(t.currentDeadline))).join('') : marks(g, x)) +
-    (multi && !open ? cs.filter(c => c.target && c.target !== g.target).map(c => '<span class="tick tone-' + cellTone(c) + '" style="left:' + x(c.target).toFixed(2) + '%" title="' + esc(stName(c.state) + ' date ' + fmt(c.target) + ' · ' + (cellDone(c) ? 'done' : c.health)) + '"></span>').join('') : '') +
-    flag(g.target, x, '', 'Target ' + fmt(g.target)) + '</div></div>';
-  if (!open || !multi) return head;
-  // states that need nothing from you fold into one line, unless their date differs from the rest (a later wave)
-  const dates = {}; cs.forEach(c => { dates[c.target] = (dates[c.target] || 0) + 1; });
-  const common = Object.keys(dates).sort((a, b) => dates[b] - dates[a])[0];
-  const quiet = S.hzAll[g.id] ? [] : cs.filter(c => c.state !== COMMON && !trouble(c) && c.target === common);
-  const shown = quiet.length > 1 ? cs.filter(c => quiet.indexOf(c) < 0) : cs;
-  const lane = (c, j) => subLane(c, x, '<span class="sbadge tone-' + cellTone(c) + '">' + esc(stCode(c.state)) + '</span><span>' + esc(stShort(c.state)) + '<small>' + esc(fmt(c.target)) + ' · ' + esc(cellDone(c) ? 'done' : cellFig(c).big + ' ' + cellFig(c).small) + '</small></span>', i + j);
-  return head + shown.map(lane).join('') + (quiet.length > 1 ? '<div class="lane sub fold"><button type="button" class="lt" data-hzmore="' + esc(g.id) + '"><span class="sbadge tone-ok">+' + quiet.length + '</span><span>' + plural(quiet.length, 'more state') + ' on pace<small>' + esc(quiet.map(c => L.stateCode(c.state)).join(', ')) + ' · all due ' + esc(fmt(common)) + '</small></span></button><div class="lb">' + tdl(x) +
-    '<span class="tick tone-ok" style="left:' + x(common).toFixed(2) + '%" title="' + esc(plural(quiet.length, 'state') + ' due ' + fmt(common)) + '"></span></div></div>' : S.hzAll[g.id] && cs.length > 2 ? '<div class="lane sub fold"><button type="button" class="lt" data-hzmore="' + esc(g.id) + '"><span class="sbadge">−</span><span>Fold the states on pace</span></button><div class="lb"></div></div>' : '');
+function gridH(x) {
+  return '<div class="hxg" aria-hidden="true">' + monthsIn(x).filter(m => x(m) > 0).map(m => '<i class="gm" style="left:' + pc(x(m)) + '"></i>').join('') +
+    (weekly(x) ? mondaysIn(x).map(w => '<i class="gw" style="left:' + pc(x(w)) + '"></i>').join('') : '') +
+    (x(S.today) >= 0 && x(S.today) <= 100 ? '<i class="gt" style="left:' + pc(x(S.today)) + '"></i>' : '') + '</div>';
 }
-function stateGroup(s, goals, x, i, open) {
-  const cs = goals.map(g => cellOf(g, s)).filter(Boolean), key = 's:' + s;
-  if (!cs.length) return '';
-  const spans = cs.map(laneSpan), st = spans.map(p => p.s).sort()[0], en = spans.map(p => p.e).sort().pop(), w = Math.max(.5, x(en) - x(st));
-  const head = '<div class="lane gl' + (open ? ' open' : '') + '"><div class="lt"><button type="button" class="tog" data-hzt="' + esc(key) + '" aria-expanded="' + !!open + '" aria-label="' + (open ? 'Hide' : 'Show') + ' the goals in ' + esc(stName(s)) + '">' + icon('arrow', 14) + '</button>' +
-    '<button type="button" class="stl" data-focus="' + esc(s) + '"><span class="sbadge tone-' + worstTone(cs) + '">' + esc(stCode(s)) + '</span><span>' + esc(stName(s)) + '<small>' + esc(stateSay(s, goals)) + '</small></span></button></div><div class="lb">' + tdl(x) +
-    '<div class="bar2 tone-mute" style="left:' + x(st).toFixed(2) + '%;width:' + w.toFixed(2) + '%;--w:0%;--i:' + i + '"><i></i></div>' +
-    (open ? '' : cs.map(c => '<span class="tick tone-' + cellTone(c) + '" style="left:' + x(c.target).toFixed(2) + '%" title="' + esc(c.goal.title + ' · ' + fmt(c.target) + ' · ' + (cellDone(c) ? 'done' : c.health)) + '"></span>').join('')) + '</div></div>';
-  if (!open) return head;
-  return head + cs.map((c, j) => subLane(c, x, ring(c.goal, 22, { center: false, now: false }) + '<span>' + esc(c.goal.title) + '<small>' + esc(fmt(c.target)) + ' · ' + esc(cellDone(c) ? 'done' : cellFig(c).big + ' ' + cellFig(c).small) + '</small></span>', i + j)).join('');
+
+// ---- trouble, and what it holds up
+const stuck = t => t.status === 'Blocked' || t.status === 'Sent back';
+const inTrouble = t => !!t && !t.done && !t.cancelled && (t.overdueBy > 0 || stuck(t));
+const sev = t => (stuck(t) ? 1000 : 0) + Math.max(t.overdueBy, t.delayedBy) + (t.unblocks || 0) / 100;
+function walk(t, key) { // every open task linked to t, upstream (dependsOn) or downstream (dependents)
+  const seen = {}, st = (t[key] || []).slice(), out = [];
+  while (st.length) { const id = st.pop(); if (seen[id]) continue; seen[id] = 1; const d = M.t[id]; if (!d || d.done || d.cancelled) continue; out.push(d); st.push.apply(st, d[key] || []); }
+  return out;
 }
-// deadlines in each week, from the first week on the line to the last
+const upTrouble = t => walk(t, 'dependsOn').filter(inTrouble);
+const isMulti = g => (g.states || []).length > 1;
+const codes = (ss, max) => { const c = ss.map(s => stCode(s)); return c.length > (max || 4) ? plural(c.length, 'state') : c.join(' '); };
+const whereOf = t => { const s = t.statesEff || [], g = M.g[t.goal]; return !isMulti(g) ? '' : s.indexOf(HO) >= 0 ? 'Head office' : s.length === (g.states || []).length ? 'every state' : codes(s); };
+function issueHead(t) {
+  if (t.status === 'Blocked') return 'Blocked' + (t.statusDays ? ' ' + plural(t.statusDays, 'day') : '');
+  if (t.status === 'Sent back') return 'Sent back' + (t.statusDays ? ' ' + plural(t.statusDays, 'day') + ' ago' : '');
+  return (t.type === 'Approval' ? 'Approval ' : '') + plural(t.overdueBy, 'day') + ' late';
+}
+function issueWho(t) {
+  const bits = [];
+  if (t.type === 'Approval' && t.status === 'Waiting') bits.push('With ' + (t.owner || 'the approver') + (t.statusSince ? ' since ' + fmt(t.statusSince) : ''));
+  else bits.push(t.owner || 'No owner');
+  if (stuck(t) && t.delayReason) bits.push(lc(t.delayReason));
+  if (t.status === 'Blocked' && t.clearBy) bits.push(t.clearBy + ' to clear it' + (t.clearOverdueBy ? ', ' + plural(t.clearOverdueBy, 'day') + ' overdue' : t.clearDate ? ' by ' + fmt(t.clearDate) : ''));
+  if (!stuck(t) && t.type !== 'Approval') bits.push('was due ' + fmt(t.currentDeadline));
+  return bits.join(' · ');
+}
+// "Holds 16 tasks in 7 states", or the first thing that waits on it
+function holdsText(g, down) {
+  if (!down.length) return '';
+  const st = isMulti(g) ? uniq([].concat.apply([], down.map(t => t.statesEff || []))).filter(s => s !== HO) : [];
+  const ho = isMulti(g) && down.some(t => (t.statesEff || []).indexOf(HO) >= 0);
+  if (st.length >= 2) return 'Holds ' + plural(down.length, 'task') + ' in ' + plural(st.length, 'state') + (ho ? ' and Head office' : '');
+  const first = down.slice().sort(byKey(t => t.currentDeadline))[0], n = down.length - 1;
+  return 'Holds ' + q(first.title) + (st.length === 1 ? ' in ' + stCode(st[0]) : '') + (n ? ' and ' + n + ' more' : '');
+}
+// The issues of a goal: late or blocked work at its root (work late only because of it folds into it), the same task
+// repeated across states as one issue, and states whose forecast runs past their own date.
+function goalIssues(g, focus) {
+  const list = [], by = {};
+  D.tasks.filter(t => t.goal === g.id && inTrouble(t) && (!focus || inFocus(t, focus)) && !upTrouble(t).length).forEach(t => {
+    const k = (t.group || t.id) + '|' + t.title;
+    if (!by[k]) { by[k] = { kind: 'task', ts: [] }; list.push(by[k]); }
+    by[k].ts.push(t);
+  });
+  list.forEach(o => {
+    o.ts.sort((a, b) => sev(b) - sev(a)); o.t = o.ts[0]; o.sev = sev(o.t); o.tone = stuck(o.t) ? 'bad' : 'warn';
+    o.d = o.ts.map(t => t.currentDeadline).sort()[0];
+    const seen = {}; o.down = [];
+    o.ts.forEach(t => walk(t, 'dependents').forEach(d => { if (!seen[d.id] && o.ts.indexOf(d) < 0) { seen[d.id] = 1; o.down.push(d); } }));
+  });
+  // a state forecast to finish after its own date
+  const pl = {};
+  (focus ? [cellOf(g, focus)] : goalCells(g)).filter(c => c && !cellDone(c) && c.daysToSpare !== null && c.daysToSpare < 0 && c.target).forEach(c => {
+    const setter = setByMs(c) || D.tasks.filter(t => t.goal === g.id && !t.done && !t.cancelled && t.currentDeadline === c.plannedFinish && (c.state === COMMON ? inFocus(t, COMMON) : (t.statesEff || []).indexOf(c.state) >= 0))[0] || null;
+    const k = (setter ? setter.id : '') + '|' + c.plannedFinish;
+    if (!pl[k]) { pl[k] = { kind: 'plan', cells: [], setter, f: c.plannedFinish, tone: c.health === 'Off track' ? 'bad' : 'warn' }; list.push(pl[k]); }
+    pl[k].cells.push(c);
+  });
+  Object.keys(pl).forEach(k => { const o = pl[k]; o.d = o.cells.map(c => c.target).sort()[0]; o.late = Math.max.apply(null, o.cells.map(c => -c.daysToSpare)); o.sev = 900 + o.late; });
+  return list.sort((a, b) => b.sev - a.sev);
+}
+function nextOf(g, focus) {
+  const c = focus ? cellOf(g, focus) : g;
+  return c && c.nextTaskId && M.t[c.nextTaskId] && !M.t[c.nextTaskId].done ? M.t[c.nextTaskId] : null;
+}
+// one issue, written out: what it is, who has it, why, and what waits on it
+function calloutH(g, o, x, n) {
+  if (o.kind === 'plan') {
+    const ss = o.cells.map(c => c.state), one = o.cells.length === 1, c0 = o.cells[0], st = o.setter;
+    const why = st ? (D.milestones.indexOf(st) >= 0 ? 'Set by the milestone ' + q(st.title) + ', due ' + fmt(st.due) + (st.total ? '' : ', which has no tasks yet') : 'Set by ' + q(st.title) + ', due ' + fmt(st.currentDeadline) + (st.owner ? ' · ' + st.owner : '')) : '';
+    return '<button type="button" class="pk co tone-' + o.tone + '" data-cell="' + esc(g.id + '|' + c0.state) + '" data-x="' + x.c(o.d).toFixed(3) + '">' + (n ? '<span class="cn">' + n + '</span>' : '') +
+      '<span class="ck">Forecast ' + plural(o.late, 'day') + ' past ' + (one ? (c0.state === COMMON ? 'its' : esc(stCode(c0.state)) + '\'s') : 'their') + ' date</span>' +
+      '<b class="ct">' + esc(one ? stShort(c0.state) : codes(ss, 6)) + ': forecast ' + esc(fmt(o.f)) + ', date ' + esc(one ? fmt(c0.target) : uniq(o.cells.map(c => fmt(c.target))).join(', ')) + '</b>' +
+      (why ? '<span class="cm">' + esc(why) + '</span>' : '') + '</button>';
+  }
+  const t = o.t, more = o.ts.slice(1), hold = holdsText(g, o.down), wh = whereOf(t);
+  return '<button type="button" class="pk co tone-' + o.tone + '" data-open="' + esc(t.id) + '" data-x="' + x.c(t.currentDeadline).toFixed(3) + '">' + (n ? '<span class="cn">' + n + '</span>' : '') +
+    '<span class="ck">' + (t.status === 'Blocked' ? '<em>⛔</em>' : '') + esc(issueHead(t)) + (wh ? '<span class="cw">' + esc(wh === 'Head office' ? 'HO' : wh) + '</span>' : '') + '</span>' +
+    '<b class="ct">' + (t.type === 'Approval' ? icon('approve', 13) : '') + esc(t.title) + '</b>' +
+    '<span class="cm">' + esc(issueWho(t)) + '</span>' +
+    (more.length ? '<span class="cm">' + esc('Also ' + more.map(m => lc(issueHead(m)) + ' in ' + whereOf(m) + (m.owner ? ' (' + m.owner + ')' : '')).join(', ')) + '</span>' : '') +
+    (hold ? '<span class="ch2">' + icon('arrow', 12) + esc(hold) + '</span>' : '') + '</button>';
+}
+function nextCallH(t, x, n) {
+  const wh = whereOf(t);
+  return '<button type="button" class="pk co nx" data-open="' + esc(t.id) + '" data-x="' + x.c(t.currentDeadline).toFixed(3) + '">' + (n ? '<span class="cn">' + n + '</span>' : '') +
+    '<span class="ck">Next' + (wh ? '<span class="cw">' + esc(wh === 'Head office' ? 'HO' : wh) + '</span>' : '') + '</span><b class="ct">' + (t.type === 'Approval' ? icon('approve', 13) : '') + esc(t.title) + '</b><span class="cm">' + esc((t.owner || 'No owner') + ' · due ' + fmt(t.currentDeadline)) + '</span></button>';
+}
+
+// ---- stages: the milestones in date order, each a stretch of the band from the one before it
+function stagesOf(g, focus) {
+  let ms = D.milestones.filter(m => m.goal === g.id && m.due);
+  if (focus) ms = ms.filter(m => { const s = m.statesEff || []; return !s.length || s.indexOf(focus === COMMON ? HO : focus) >= 0 || s.indexOf(HO) >= 0; });
+  ms = ms.slice().sort(byKey(m => m.due));
+  let from = g.start || S.today;
+  const out = ms.map((m, i) => { const o = { m, n: i + 1, a: from, b: m.due }; if (m.due > from) from = m.due; return o; });
+  const c = focus ? cellOf(g, focus) : null, end = (c && c.target) || g.target;
+  if (end && end > from) out.push({ m: null, n: out.length + 1, a: from, b: end });
+  return out;
+}
+function stageCls(o) {
+  const m = o.m;
+  if (!m) return S.today > o.b ? 'late' : S.today >= o.a ? 'now' : 'fut';
+  if (m.done) return 'done';
+  if (m.late) return 'late';
+  if (S.today >= o.a && S.today <= o.b) return 'now';
+  return 'fut';
+}
+function bandH(g, x, focus, big) {
+  return stagesOf(g, focus).map(o => {
+    const l = x(o.a), r = x(o.b); if (r <= 0 || l >= 100 || r <= l) return '';
+    const L0 = clamp(l, 0, 100), R0 = clamp(r, 0, 100), cls = stageCls(o), m = o.m;
+    const p = m ? (m.done ? 100 : m.total ? Math.round(m.doneCount / m.total * 100) : 0) : 0;
+    const title = m ? m.title : 'To the finish';
+    const sub = m ? (m.done ? 'Done' : m.total ? m.doneCount + ' of ' + m.total + ' done' : 'No tasks yet') + (m.late && !m.done && m.forecast > m.due ? ' · forecast ' + fmt(m.forecast) : '') + ' · by ' + fmt(m.due) : 'Target ' + fmt(o.b);
+    const tip = title + ': ' + sub;
+    return '<a class="sg ' + cls + (l < 0 ? ' cl' : '') + (r > 100 ? ' cr' : '') + (m && !m.total ? ' emp' : '') + '" href="#goal-' + esc(g.id) + '" style="left:' + pc(L0) + ';width:' + pc(R0 - L0) + ';--p:' + p + '%" title="' + esc(tip) + '" aria-label="' + esc('Stage ' + o.n + '. ' + tip) + '"><i class="fill"></i>' +
+      '<span class="sn">' + (m && m.done ? '✓' : o.n) + '</span><span class="stx"><span class="stt">' + esc(title) + '</span>' + (big ? '<small>' + esc(sub) + '</small>' : '') + '</span>' +
+      (!big && m && m.total && !m.done ? '<span class="sp">' + m.doneCount + '/' + m.total + '</span>' : '') + '</a>';
+  }).join('');
+}
+const flagSm = '<svg width="11" height="20" viewBox="0 0 22 40" aria-hidden="true"><path d="M2 2v38" stroke="currentColor" stroke-width="3"/><path d="M3 3h15l-3.5 5L18 13H3z" fill="currentColor"/></svg>';
+// the dates where states land, when they differ: "HR PB UP" over 28 Feb, "MH" over 31 May
+function wavesH(g, x, cs) {
+  const at = {}; cs.forEach(c => { if (c.target) (at[c.target] = at[c.target] || []).push(c); });
+  const ds = Object.keys(at).sort(); if (ds.length < 2) return '';
+  return '<div class="wvs" data-pack="tag" data-rh="17">' + ds.filter(d => x(d) >= 0 && x(d) <= 100).map(d => {
+    const c = at[d], tn = worstTone(c), lab = c.length === cs.length ? 'All' : codes(c.map(z => z.state), 4);
+    return '<span class="pk wv tone-' + tn + '" data-x="' + x(d).toFixed(3) + '" title="' + esc(c.map(z => stName(z.state)).join(', ') + ': date ' + fmt(d)) + '"><i></i>' + esc(lab) + '<small>' + esc(fmtS(d)) + '</small></span>';
+  }).join('') + '</div>';
+}
+function targetH(g, x, end, bare) {
+  if (!end) return '';
+  const v = x(end);
+  if (v > 100) return '<span class="edge">' + esc(fmtS(end)) + icon('arrow', 12) + '</span>';
+  if (v < 0) return '';
+  return '<span class="flg' + (v > 88 && phone() ? ' lf' : '') + '" style="left:' + pc(v) + '">' + flagSm + (bare ? '' : '<small>' + esc(fmtS(end)) + '</small>') + '</span>';
+}
+function overrunH(x, target, f, label) {
+  if (!target || !f || f <= target) return '';
+  const l = x.c(target), r = x.c(f); if (r - l <= 0) return '';
+  return '<span class="ovr" style="left:' + pc(l) + ';width:' + pc(r - l) + '" title="' + esc('Forecast ' + fmt(f) + ', ' + plural(L.diff(f, target), 'day') + ' after the date') + '">' + (label ? '<small>' + esc(label) + '</small>' : '') + '</span>';
+}
+
+// ---- one goal as a row on the shared line
+function goalLabel(g, cs, focus, open) {
+  const tn = worstTone(cs), c = focus ? cs[0] : null;
+  return '<div class="hxl"><button type="button" class="gtg" data-hzg="' + esc(g.id) + '" aria-expanded="' + open + '" title="' + (open ? 'Fold' : 'Open') + ' this goal on its own dates">' + ring(g, 36, { center: false, now: false }) +
+    '<span class="gtt"><b>' + esc(g.title) + lockTag(g) + '</b><small class="tone-' + tn + '">' + esc(c ? (cellDone(c) ? 'Done here' : c.health + ' · ' + lc(shortWhy(c))) : rowSay(g)) + '</small></span><span class="chev" aria-hidden="true">' + icon('arrow', 14) + '</span></button>' +
+    (cs.length > 1 ? '<div class="scs">' + cs.map(c => '<button type="button" class="sc tone-' + cellTone(c) + '" data-cell="' + esc(g.id + '|' + c.state) + '" aria-haspopup="dialog" aria-label="' + esc(stName(c.state) + ': ' + (cellDone(c) ? 'done' : c.health)) + '" title="' + esc(stName(c.state) + ': ' + (cellDone(c) ? 'done' : c.health) + ', date ' + fmt(c.target)) + '">' + esc(stCode(c.state)) + '</button>').join('') + '</div>' : '') + '</div>';
+}
+function goalRow(g, x, focus, i) {
+  const cs = (focus ? [cellOf(g, focus)] : goalCells(g)).filter(Boolean);
+  if (S.hzOpen[g.id]) return goalOpen(g, cs, focus, i);
+  const own = phone(), gx = own ? ownScale(g, []) : x;
+  const iss = goalIssues(g, focus), shown = iss.slice(0, own ? 4 : 3), more = iss.length - shown.length, nx = !iss.length ? nextOf(g, focus) : null;
+  const c = focus ? cs[0] : null, end = (c && c.target) || g.target, fin = c ? c.plannedFinish : g.plannedFinish;
+  const pins = shown.map((o, k) => { const v = o.kind === 'plan' ? o.d : o.t.currentDeadline; return '<i class="pin tone-' + o.tone + '" style="left:' + pc(gx.c(v)) + '">' + (own ? k + 1 : '') + '</i>'; }).join('') + (nx ? '<i class="pin nx" style="left:' + pc(gx.c(nx.currentDeadline)) + '"></i>' : '');
+  const calls = shown.map((o, k) => calloutH(g, o, gx, own ? k + 1 : 0)).join('') + (nx ? nextCallH(nx, gx, 0) : '') +
+    (more > 0 ? '<button type="button" class="pk co mo" data-hzg="' + esc(g.id) + '" data-x="100">+' + plural(more, 'more issue') + icon('arrow', 12) + '</button>' : '');
+  const wv = focus ? '' : wavesH(g, gx, cs);
+  const track = '<div class="hxt">' + (own ? '<div class="mx"><span>' + esc(fmtS(gx.a)) + '</span><span>' + esc(fmtS(gx.b)) + '</span></div>' : '') + gridH(gx) + wv +
+    '<div class="band">' + bandH(g, gx, focus, false) + overrunH(gx, end, fin, '') + pins + targetH(g, gx, end, !!wv) + '</div>' +
+    '<div class="cos" data-pack="' + (own ? 'stack' : 'co') + '">' + calls + '</div></div>';
+  return '<div class="hxr gr tone-' + worstTone(cs) + (iss.length ? ' has' : '') + '" data-g="' + esc(g.id) + '" style="--i:' + i + '">' + goalLabel(g, cs, focus, false) + track + '</div>';
+}
+
+// ---- one goal opened on its own dates
+const laneName = (g, s) => s === COMMON ? ((g.states || []).indexOf(HO) >= 0 || !isMulti(g) ? 'Head office' : 'Shared by all') : s;
+function laneTasks(g, s) {
+  return D.tasks.filter(t => {
+    if (t.goal !== g.id || t.cancelled) return false;
+    const st = t.statesEff || [];
+    if (s === COMMON) return !(g.states || []).length || st.indexOf(HO) >= 0 || st.length > 1;
+    return st.length === 1 && st[0] === s;
+  }).sort(byKey(t => (t.start || t.currentDeadline) + t.currentDeadline));
+}
+function lanesOf(g, focus) {
+  let cs = goalCells(g);
+  if (focus) cs = cs.filter(c => c.state === COMMON || c.state === focus);
+  return cs.map(c => ({ c, ts: laneTasks(g, c.state) })).filter(l => l.ts.length || l.c.state !== COMMON);
+}
+// a task on its lane: a bar from its start to its date, a red tail when late, its name beside it
+function chipH(it, x) {
+  const late = it.late > 0, s = it.a && it.a < it.b ? it.a : '';
+  const cls = 'pk tk' + (it.done ? ' done' : '') + (it.iss ? ' iss' : '') + (it.held ? ' held' : '') + (s ? '' : ' pt') + (it.tone ? ' tone-' + it.tone : '');
+  return '<button type="button" class="' + cls + '" data-open="' + esc(it.id) + '" data-x="' + x(s || it.b).toFixed(3) + '" data-x2="' + x(it.b).toFixed(3) + '"' + (late ? ' data-x3="' + x(S.today).toFixed(3) + '"' : '') + (it.iss ? ' data-span="2"' : '') + ' title="' + esc(it.tip) + '">' +
+    '<i class="tkb"></i>' + (late ? '<i class="tail"></i>' : '') + '<span class="tl"><span class="tt">' + (it.done ? '✓ ' : '') + (it.ap ? icon('approve', 12) : '') + esc(it.title) + (it.badge ? '<span class="tb">' + esc(it.badge) + '</span>' : '') + '</span>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</span></button>';
+}
+function taskItem(g, t) {
+  const iss = inTrouble(t) && !upTrouble(t).length, held = !t.done && !iss && upTrouble(t).length > 0;
+  const hold = iss ? holdsText(g, walk(t, 'dependents')) : '';
+  return { id: t.id, title: t.title, a: t.start, b: t.currentDeadline, done: t.done, ap: t.type === 'Approval', iss, held, late: t.overdueBy,
+    tone: iss ? (stuck(t) ? 'bad' : 'warn') : held ? 'warn' : '', badge: iss ? issueHead(t) : t.overdueBy > 0 ? plural(t.overdueBy, 'day') + ' late' : '',
+    sub: iss ? issueWho(t) + (hold ? ' · ' + hold : '') : '',
+    tip: t.title + ' · ' + (t.owner || 'no owner') + ' · ' + t.status + ' · ' + (t.done ? 'done' + (t.doneOn ? ' ' + fmt(t.doneOn) : '') : 'due ' + fmt(t.currentDeadline)) + (held ? ' · waits on late work' : '') };
+}
+// quiet states folded into one lane: the same task across them as one bar
+function foldItems(g, lanes) {
+  const by = {}, out = [];
+  lanes.forEach(l => l.ts.forEach(t => { const k = (t.group || t.id) + '|' + t.title; if (!by[k]) { by[k] = []; out.push(by[k]); } by[k].push(t); }));
+  return out.map(ts => {
+    const a = ts.map(t => t.start || t.currentDeadline).sort()[0], b = ts.map(t => t.currentDeadline).sort().pop(), dn = ts.filter(t => t.done).length;
+    const ss = uniq([].concat.apply([], ts.map(t => t.statesEff || [])));
+    return { id: ts[0].id, title: ts[0].title, a: ts.some(t => t.start) ? a : '', b, done: dn === ts.length, ap: ts[0].type === 'Approval', badge: ts.length > 1 ? codes(ss, 3) + (dn && dn < ts.length ? ' · ' + dn + ' done' : '') : codes(ss, 3),
+      tip: ts[0].title + ' · ' + plural(ts.length, 'state') + ' · ' + dn + ' done · last due ' + fmt(b) };
+  });
+}
+function laneMeta(g, c, ts, x) {
+  const st = ts.map(t => t.start || t.currentDeadline).sort()[0] || g.start, en = c.target;
+  const ms = D.milestones.filter(m => m.goal === g.id && m.due && (c.state === COMMON ? (m.statesEff || []).indexOf(HO) >= 0 : (m.statesEff || []).indexOf(c.state) >= 0) && (m.statesEff || []).length < (g.states || []).length);
+  return (st && en && en > st ? '<i class="base" style="left:' + pc(x.c(st)) + ';width:' + pc(x.c(en) - x.c(st)) + '"></i>' : '') +
+    ms.map(m => '<i class="dm' + (m.done ? ' done' : m.late ? ' late' : '') + '" style="left:' + pc(x.c(m.due)) + '" title="' + esc(m.title + ', ' + (m.done ? 'done' : 'by ' + fmt(m.due))) + '"></i>').join('') +
+    overrunH(x, en, cellDone(c) ? '' : c.plannedFinish, 'forecast ' + fmtS(c.plannedFinish)) + (en && x(en) <= 100 ? '<span class="flg sm tone-' + cellTone(c) + '" style="left:' + pc(x(en)) + '">' + flagSm + '</span>' : '');
+}
+function laneRow(g, l, x, k, lanes) {
+  const c = l.c, tn = cellTone(c), up = c.upstreamId && M.t[c.upstreamId];
+  const mine = l.ts.filter(t => inTrouble(t)), holds = (lanes || []).filter(o => o !== l && o.c.upstreamId && mine.some(t => t.id === o.c.upstreamId));
+  const hd = holds.length ? '<em class="hd tone-' + (mine.some(stuck) ? 'bad' : 'warn') + '">' + icon('arrow', 11) + esc('Holds ' + (holds.length === lanes.length - 1 && holds.length > 1 ? 'every other lane' : holds.map(o => o.c.state === COMMON ? 'Head office' : stCode(o.c.state)).join(', '))) + '</em>' : '';
+  const items = l.ts.map(t => taskItem(g, t));
+  return '<div class="xr lane tone-' + tn + (up ? ' wait' : '') + '" style="--i:' + k + '"><button type="button" class="xl" data-cell="' + esc(g.id + '|' + c.state) + '" aria-haspopup="dialog"><span class="sbadge tone-' + tn + '">' + esc(stCode(c.state)) + '</span><span class="xln"><b>' + esc(laneName(g, c.state)) + '</b>' +
+    '<small>' + esc((c.target ? fmt(c.target) + ' · ' : '') + (cellDone(c) ? 'done' : cellFig(c).big + ' ' + cellFig(c).small)) + '</small>' + hd +
+    (up ? '<em class="wt">' + icon('back', 11) + esc('Waits on ' + (up.type === 'Approval' ? 'an approval' : 'work') + ((whereOf(up) || 'Head office') === 'Head office' ? ' at Head office' : ' in ' + whereOf(up)) + ', ' + lc(up.lateText || 'running late')) + '</em>' : '') + '</span></button>' +
+    '<div class="xt"><div class="lm">' + laneMeta(g, c, l.ts, x) + '</div><div class="tks" data-pack="chip" data-rh="24">' + items.map(it => chipH(it, x)).join('') + '</div></div></div>';
+}
+function goalOpen(g, cs, focus, i) {
+  const lanes = lanesOf(g, focus), x = ownScale(g, lanes);
+  const quiet = !focus && !S.hzAll[g.id] && lanes.length > 6 ? lanes.filter(l => l.c.state !== COMMON && !trouble(l.c) && !l.c.upstreamId && !l.ts.some(t => inTrouble(t) || t.overdueBy > 0)) : [];
+  const fold = quiet.length >= 3 ? quiet : [], shown = lanes.filter(l => fold.indexOf(l) < 0);
+  const c = focus ? cs[0] : null, end = (c && c.target) || g.target, fin = c ? c.plannedFinish : g.plannedFinish;
+  const tot = focus ? c : g;
+  const facts = '<div class="gxf"><span><small>Target</small><b>' + esc(fmtL(end)) + '</b></span><span><small>Forecast</small><b class="' + (fin && end && fin > end ? 'tone-bad' : '') + '">' + esc(fin ? fmt(fin) : '–') + '</b></span>' +
+    '<span><small>Work done</small><b>' + tot.doneCount + ' of ' + plural(tot.total, 'task') + '</b></span><span><small>Owner</small><b>' + esc(g.owner || 'None') + '</b></span>' +
+    '<span class="gxa"><a class="btn sm" href="#goal-' + esc(g.id) + '"' + (focus && focus !== COMMON ? ' data-gostate="' + esc(g.id + '|' + focus) + '"' : '') + '>Open the goal page' + icon('arrow', 14) + '</a><button type="button" class="btn sm ghost" data-hzg="' + esc(g.id) + '">' + icon('x', 14) + 'Fold</button></span></div>';
+  const foldRow = fold.length ? '<div class="xr lane fold"><button type="button" class="xl" data-hzall="' + esc(g.id) + '"><span class="sbadge tone-ok">+' + fold.length + '</span><span class="xln"><b>' + plural(fold.length, 'more state') + ' on pace</b><small>' + esc(fold.map(l => stCode(l.c.state)).join(' ')) + '</small><em class="sh">Show each state</em></span></button>' +
+    '<div class="xt"><div class="lm"></div><div class="tks" data-pack="chip" data-rh="24">' + foldItems(g, fold).map(it => chipH(it, x)).join('') + '</div></div></div>'
+    : S.hzAll[g.id] ? '<div class="xr lane fold"><button type="button" class="xl" data-hzall="' + esc(g.id) + '"><span class="sbadge">−</span><span class="xln"><b>Fold the states on pace</b></span></button><div class="xt"></div></div>' : '';
+  return '<section class="hxr gopen tone-' + worstTone(cs) + (S.hzJust === g.id ? ' just' : '') + '" data-g="' + esc(g.id) + '" style="--i:' + i + '" aria-label="' + esc(g.title + ', on its own dates') + '">' +
+    '<div class="gxh">' + goalLabel(g, cs, focus, true) + '<div class="gxr">' + facts + '<div class="gxn">On its own dates, ' + esc(fmtL(x.a)) + ' to ' + esc(fmtL(x.b)) + '. Other goals do not change this scale.</div></div></div>' +
+    '<div class="gxb">' + gridH(x) +
+    '<div class="xr axr"><div class="xl0"></div><div class="xt">' + axisH(x) + '</div></div>' +
+    '<div class="xr stg"><div class="xl0"><b>Stages</b><small>' + plural(stagesOf(g, focus).filter(o => o.m).length, 'milestone') + '</small></div><div class="xt"><div class="band big">' + bandH(g, x, focus, true) + overrunH(x, end, fin, 'forecast ' + fmtS(fin)) + targetH(g, x, end) + '</div></div></div>' +
+    shown.map((l, k) => laneRow(g, l, x, k, lanes)).join('') + foldRow + '</div></section>';
+}
+
+// ---- deadlines in each week, and the weeks where one person, team or state has too many
 function weeksOf(first, last, focus) {
   const out = [], dl = [];
   D.tasks.forEach(t => { if (!t.done && !t.cancelled && t.currentDeadline && isActive(t.goal) && inFocus(t, focus)) dl.push({ d: t.currentDeadline, t }); });
@@ -1213,14 +1445,15 @@ function weeksOf(first, last, focus) {
   return out;
 }
 const crunchWho = k => { const p = k.split(':'), v = k.slice(2); return p[0] === 's' ? stShort(v) : v; };
-function crunchStrip(weeks, x) {
-  const max = Math.max(4, ...weeks.map(w => w.items.length));
-  return '<div class="lane crunch"><div class="lt"><span>Deadlines each week<small>Amber: one person, team or state has ' + CRUNCH + ' or more</small></span></div><div class="lb">' + tdl(x) +
+function crunchRow(x, focus) {
+  const weeks = S.hzWeeks = weeksOf(x.a, x.b, focus), max = Math.max(4, ...weeks.map(w => w.items.length));
+  return '<div class="hxr crow"><div class="hxl"><span class="ckl">Deadlines each week<small>Amber: one person, team or state has ' + CRUNCH + ' or more. Tap a week.</small></span></div><div class="hxt">' + gridH(x) + '<div class="cks">' +
     weeks.map(w => {
       if (!w.items.length) return '';
-      const h = Math.max(4, Math.round(w.items.length / max * 26)), cr = w.top.length > 0, tip = 'Week of ' + fmt(w.w) + ': ' + plural(w.items.length, 'deadline') + (cr ? '. ' + w.top.slice(0, 2).map(o => crunchWho(o.k) + ' has ' + o.n).join(', ') : '');
-      return '<button type="button" class="wk' + (cr ? ' tone-warn cr' : '') + '" data-crunch="' + esc(w.w) + '" style="left:' + x(w.w).toFixed(2) + '%;width:calc(' + Math.max(.3, x(w.e) - x(w.w)).toFixed(2) + '% - 2px);--h:' + h + 'px" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><i></i>' + (cr ? '<b>' + w.items.length + '</b>' : '') + '</button>';
-    }).join('') + '</div></div>';
+      const l = x.c(w.w), r = x.c(w.e); if (r - l <= 0) return '';
+      const h = Math.max(4, Math.round(w.items.length / max * 30)), cr = w.top.length > 0, tip = 'Week of ' + fmt(w.w) + ': ' + plural(w.items.length, 'deadline') + (cr ? '. ' + w.top.slice(0, 2).map(o => crunchWho(o.k) + ' has ' + o.n).join(', ') : '');
+      return '<button type="button" class="wk' + (cr ? ' tone-warn cr' : '') + '" data-crunch="' + esc(w.w) + '" style="left:' + pc(l) + ';width:calc(' + pc(r - l) + ' - 3px);--h:' + h + 'px" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><i></i><b>' + w.items.length + '</b></button>';
+    }).join('') + '</div></div></div>';
 }
 function crunchMenu(btn) {
   const w = (S.hzWeeks || []).filter(o => o.w === btn.dataset.crunch)[0]; if (!w) return;
@@ -1234,48 +1467,122 @@ function crunchMenu(btn) {
   pop.style.left = clamp(r.left + r.width / 2 - pop.offsetWidth / 2, 10, innerWidth - pop.offsetWidth - 10) + 'px';
   const b = pop.querySelector('.pkrow'); if (b) b.focus({ preventScroll: true });
 }
-function viewHorizon() {
-  const goals = active(), cols = boardCols(goals);
-  if (S.focus && cols.indexOf(S.focus) < 0) S.focus = '';
-  const focus = S.focus, byState = S.lens === 'state' && !focus;
-  const head = '<section class="hero"><div class="eyebrow">The horizon' + (focus ? ' · ' + esc(stName(focus)) : '') + '</div><h1>' + (focus ? esc(stShort(focus)) + ', week by week.' : 'Every goal, in every state, on one line of time.') + '</h1><p class="lede">' +
-    (focus ? 'Each bar is one goal in ' + esc(stShort(focus)) + ', from its first task to this state\'s date. The coloured part is work done; if it trails the Today line, it is behind pace.'
-      : 'Each goal opens into a lane per state, so you can see each wave land. The strip on top counts the deadlines in each week; amber weeks are crunch weeks. Tap a lane or a week for the detail.') + '</p></section>';
-  if (!goals.length) return head + '<div class="card empty" style="margin-top:26px"><h3>No goals in motion</h3><p>Plan a goal and it shows here as a bar from its start to its target date.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>';
-  const s0 = goals.reduce((m, g) => g.start && g.start < m ? g.start : m, S.today), e0 = goals.reduce((m, g) => g.target > m ? g.target : m, S.today);
-  const a = P(s0), b = P(e0), months = [];
-  let y = a.y, mo = a.m;
-  while ((y < b.y || (y === b.y && mo <= b.m)) && months.length < 48) { months.push([y, mo]); mo++; if (mo > 12) { mo = 1; y++; } }
-  const first = months[0][0] + '-' + String(months[0][1]).padStart(2, '0') + '-01';
-  const lm = months[months.length - 1], last = (lm[1] === 12 ? lm[0] + 1 : lm[0]) + '-' + String(lm[1] === 12 ? 1 : lm[1] + 1).padStart(2, '0') + '-01';
-  const span = Math.max(1, L.diff(last, first)), x = d => clamp(L.diff(d, first) / span * 100, 0, 100);
-  const weeks = S.hzWeeks = weeksOf(first, last, focus);
-  let lanes;
-  if (focus) lanes = goals.map(g => cellOf(g, focus)).filter(Boolean).map((c, i) => subLane(c, x, ring(c.goal, 26, { center: false, now: false }) + '<span>' + esc(c.goal.title) + lockTag(c.goal) + '<small class="tone-' + cellTone(c) + '">' + esc(fmt(c.target)) + ' · ' + esc(cellDone(c) ? 'done' : c.health === 'On track' ? cellFig(c).big + ' ' + cellFig(c).small : c.health) + '</small></span>', i)).join('');
-  else if (byState) lanes = cols.map((s, i) => stateGroup(s, goals, x, i, hzIsOpen('s:' + s))).join('');
-  else lanes = goals.map((g, i) => goalGroup(g, x, i, hzIsOpen('g:' + g.id))).join('');
-  const keys = focus ? [] : byState ? cols.map(s => 's:' + s) : goals.filter(g => goalCells(g).length > 1).map(g => 'g:' + g.id);
-  const allOpen = keys.length && keys.every(hzIsOpen);
-  const key = '<div class="hzkey"><span><i class="k s"></i>Milestone</span><span><i class="k fl"></i>A state\'s date</span><span><i class="k lt"></i>Forecast past the date</span><span><i class="k hm ap"></i>Approval</span><span><i class="k hm od"></i>Overdue, with days late</span>' +
-    (keys.length ? '<button type="button" class="linkb" data-hzall="' + (allOpen ? '0' : '1') + '">' + (allOpen ? 'Fold every ' + (byState ? 'state' : 'goal') : 'Open every ' + (byState ? 'state' : 'goal')) + '</button>' : '') + '</div>';
-  // the agenda: what lands in the next five weeks
-  const items = [];
-  for (let i = 0; i < 35; i++) { const d = L.addDays(S.today, i); eventsOn(d, focus).forEach(e => items.push(Object.assign({ d }, e))); }
-  const overdue = D.tasks.filter(t => !t.done && t.overdueBy > 0 && isActive(t.goal) && inFocus(t, focus)).sort(byKey(t => t.currentDeadline));
-  const wk = d => { const n = L.diff(d, S.today); return n < 7 ? 'This week' : n < 14 ? 'Next week' : 'In ' + Math.floor(n / 7) + ' weeks'; };
-  let lastW = '', ag = '';
-  if (overdue.length) ag += '<div class="wk" style="color:var(--bad-ink)">Overdue</div>' + overdue.map(t => '<button class="ag" type="button" data-open="' + esc(t.id) + '"><span class="dt">' + DAYN[dow(t.currentDeadline)] + ' ' + fmt(t.currentDeadline) + '</span><span>' + (t.type === 'Approval' ? APL : '') + esc(t.title) + stTags(t) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[t.goal].title) + (t.owner ? ' · ' + (t.type === 'Approval' ? 'with ' : '') + esc(t.owner) : '') + '</span></span><span class="st tone-bad">' + esc(t.lateText || 'Overdue') + '</span></button>').join('');
-  const grouped = [], at = {};
-  items.forEach(e => { const k = e.id ? e.d + '|' + e.g + '|' + e.t + '|' + M.t[e.id].status : ''; if (k && at[k] !== undefined) grouped[at[k]].more.push(M.t[e.id]); else { if (k) at[k] = grouped.length; grouped.push(Object.assign({ more: e.id ? [M.t[e.id]] : [] }, e)); } });
-  grouped.forEach(e => {
-    const w = wk(e.d); if (w !== lastW) { ag += '<div class="wk">' + w + '</div>'; lastW = w; }
-    const t = e.id && M.t[e.id], many = e.more.length > 1, owners = uniq(e.more.map(x => x.owner));
-    const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : (e.a ? APL : '') + esc(e.t) + (many ? tagsOf(e.more) : stTags(t))) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (t && t.owner ? ' · ' + (e.a ? 'with ' : '') + esc(owners.length > 2 ? plural(owners.length, 'owner') : owners.join(', ')) : '') + '</span></span>' + (t ? '<span class="st tone-' + stTone(t.status) + '">' + esc(t.status) + '</span>' : '<span></span>');
-    ag += e.id ? '<button class="ag" type="button" data-open="' + esc(e.id) + '">' + inner + '</button>' : '<a href="#goal-' + esc(e.g) + '">' + inner + '</a>';
+
+// ---- the whole picture
+function horizon(goals, focus) {
+  const fg = focus ? goals.filter(g => cellOf(g, focus)) : goals, x = zoomScale(fg.length ? fg : goals), own = phone();
+  if (!fg.length) return '<div class="card empty"><h3>No goals in ' + esc(stShort(focus)) + '</h3><p>Pick another state, or show all states.</p></div>';
+  const key = '<div class="hxkey"><span><i class="k sgk"></i>Stage, up to its milestone</span><span><i class="k pin2"></i>Blocked or late, written out below</span><span><i class="k ov"></i>Forecast past the date</span><span><i class="k fl"></i>Date' + (focus ? '' : ', and when each state lands') + '</span><span class="tip">Click a goal to open it on its own dates, a lane per state.</span></div>';
+  return '<div class="card hx' + (own ? ' own' : '') + '">' + (own ? '' : '<div class="hxr axr hxsticky"><div class="hxl"><span class="ckl">' + esc(fg.length + ' goal' + (fg.length === 1 ? '' : 's') + ', nearest finish first') + '</span></div><div class="hxt">' + axisH(x) + '</div></div>') +
+    '<div class="hxbody">' + fg.map((g, i) => goalRow(g, x, focus, i)).join('') + (own || S.zoom === '6w' ? '' : crunchRow(x, focus)) + '</div>' + key + '</div>';
+}
+function homeBar(cols) {
+  const opts = [''].concat(cols);
+  return '<div class="lensbar hxbar"><div class="seg" role="group" aria-label="Show as">' + [['tl', 'Timeline'], ['grid', 'Grid']].map(o => '<button type="button" data-home="' + o[0] + '" aria-pressed="' + (S.home === o[0]) + '"' + (S.home === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>').join('') + '</div>' +
+    '<label class="focussel' + (S.focus ? ' on' : '') + '"><span>' + icon('eye', 15) + 'Focus</span><select data-focussel aria-label="Focus on one state">' + opts.map(s => '<option value="' + esc(s) + '"' + (s === S.focus ? ' selected' : '') + '>' + esc(s ? stName(s) : 'All states') + '</option>').join('') + '</select></label>' +
+    (S.focus ? '<button type="button" class="btn sm ghost" data-focus="">' + icon('x', 14) + 'Show all states</button>' : '') +
+    (S.home === 'tl' && !phone() ? '<div class="seg zseg" role="group" aria-label="How far to look">' + ZOOMS.map(z => '<button type="button" data-zoom="' + z[0] + '" aria-pressed="' + (S.zoom === z[0]) + '"' + (S.zoom === z[0] ? ' class="on"' : '') + '>' + z[1] + '</button>').join('') + '</div>' : '') +
+    (S.home === 'grid' && !S.focus && !phone() ? '<div class="seg" role="group" aria-label="Arrange the grid">' + [['goal', 'By goal'], ['state', 'By state']].map(x => '<button type="button" data-lens="' + x[0] + '" aria-pressed="' + (S.lens === x[0]) + '"' + (S.lens === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</div>' : '') + '</div>';
+}
+
+// ---- after drawing: lay out the labels so none overlap, each joined to its place on the line
+function hzLayout() {
+  const top = $('.top'); if (top) document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px');
+  $$('[data-pack]').forEach(box => {
+    const kind = box.dataset.pack; if (kind === 'stack') return;
+    const W = box.clientWidth; if (!W) return;
+    const rh = +box.dataset.rh || 24, rows = [], placed = [];
+    const fits = (k, l, r) => !(rows[k] || []).some(p => l < p[1] + 6 && r > p[0] - 6);
+    const items = $$(':scope > .pk', box).map(el => ({ el, x: (+el.dataset.x) / 100 * W, x2: el.dataset.x2 !== undefined ? (+el.dataset.x2) / 100 * W : null, x3: el.dataset.x3 !== undefined ? (+el.dataset.x3) / 100 * W : null, span: +el.dataset.span || 1 })).sort((a, b) => a.x - b.x);
+    let h = 0;
+    items.forEach(o => {
+      const el = o.el; let l, r;
+      if (kind === 'chip') {
+        const pt = el.classList.contains('pt'), x0 = pt ? o.x2 - 5 : o.x, bw = pt ? 10 : Math.max(8, o.x2 - o.x), tail = o.x3 && o.x3 > o.x2 ? o.x3 - o.x2 : 0;
+        const bar = el.querySelector('.tkb'), tl = el.querySelector('.tl'), tt = el.querySelector('.tail');
+        bar.style.width = bw + 'px'; if (tt) { tt.style.left = (o.x2 - x0) + 'px'; tt.style.width = tail + 'px'; }
+        el.classList.remove('in', 'lf');
+        const lw = tl ? tl.offsetWidth : 0, iss = el.classList.contains('iss');
+        if (tl && iss && W < 420) { const ll = clamp(x0, 0, Math.max(0, W - lw)) - x0; tl.style.left = ll + 'px'; l = Math.min(x0, x0 + ll); r = Math.max(x0 + bw + tail, x0 + ll + lw); o.span = Math.ceil((22 + tl.offsetHeight) / rh); }
+        else if (tl && !iss && lw + 14 <= bw) { el.classList.add('in'); l = x0; r = x0 + bw; tl.style.left = '7px'; }
+        else {
+          // beside the bar: on the right when it fits, else on the left, else cut short on the roomier side
+          const right = x0 + bw + tail + 6, roomR = W - right, roomL = x0 - 6;
+          if (tl) tl.style.maxWidth = '';
+          const goR = lw <= roomR || (lw > roomL && roomR >= roomL), cut = goR ? Math.min(lw, Math.max(40, roomR)) : Math.min(lw, Math.max(40, roomL));
+          if (tl && cut < lw) tl.style.maxWidth = cut + 'px';
+          if (goR) { if (tl) tl.style.left = (bw + tail + 6) + 'px'; l = x0; r = Math.min(W, right + cut); }
+          else { el.classList.add('lf'); if (tl) tl.style.left = (-6 - cut) + 'px'; l = x0 - 6 - cut; r = x0 + bw + tail; }
+        }
+        el.style.left = x0 + 'px'; el.style.width = bw + 'px';
+        o.l = l; o.r = r;
+      } else if (kind === 'tag') {
+        const w = el.offsetWidth; el.classList.toggle('rt', o.x - 1 + w > W); l = o.x - 1 + w > W ? o.x + 1 - w : o.x - 1; r = l + w; el.style.left = l + 'px'; o.l = l; o.r = r;
+      } else { // callouts: a card under its place on the band; the nearest free spot wins, a row lower costs more than a step aside
+        const w = Math.min(el.offsetWidth, W), pin = o.x, best = { cost: 1e9 };
+        for (let k = 0; k < 8; k++) {
+          const row = rows[k] || [], cand = [clamp(pin - 16, 0, Math.max(0, W - w))];
+          row.forEach(p => { cand.push(p[1] + 10, p[0] - 10 - w); });
+          cand.forEach(c0 => {
+            if (c0 < 0 || c0 + w > W + .5) return;
+            if (!fits(k, c0, c0 + w)) return;
+            if (placed.some(p => (p.k < k && pin >= p.l - 4 && pin <= p.r + 4) || (p.k > k && p.x >= c0 - 4 && p.x <= c0 + w + 4))) return;
+            const ax = clamp(pin, c0 + 14, c0 + w - 14), cost = k * 170 + Math.abs(ax - pin);
+            if (cost < best.cost) Object.assign(best, { cost, k, l: c0 });
+          });
+          if (best.cost < (k + 1) * 170) break;
+        }
+        if (best.k === undefined) { best.k = rows.length; best.l = clamp(pin - 16, 0, Math.max(0, W - w)); }
+        o.l = best.l; o.r = best.l + w; o.k = best.k; o.ax = clamp(pin, o.l + 14, o.l + w - 14);
+        (rows[o.k] = rows[o.k] || []).push([o.l, o.r]); placed.push(o);
+        return;
+      }
+      let k = 0;
+      for (; k < 40; k++) {
+        let ok = true;
+        for (let s = 0; s < o.span; s++) if (!fits(k + s, l, r)) ok = false;
+        if (ok) break;
+      }
+      for (let s = 0; s < o.span; s++) (rows[k + s] = rows[k + s] || []).push([l, r]);
+      o.k = k; placed.push(o);
+    });
+    if (kind === 'co') {
+      // rows of cards: each row as tall as its tallest card
+      const hs = []; placed.forEach(o => { hs[o.k] = Math.max(hs[o.k] || 0, o.el.offsetHeight); });
+      const tops = []; let y = 14; for (let k = 0; k < hs.length; k++) { tops[k] = y; y += (hs[k] || 0) + 10; }
+      // the lines: straight down from the band, stepping aside just above the card when it had to move
+      let svg = '';
+      placed.forEach(o => {
+        const el = o.el, t = tops[o.k], st = getComputedStyle(el).getPropertyValue('--tone').trim() || 'var(--faint)';
+        el.style.left = o.l + 'px'; el.style.top = t + 'px';
+        if (el.classList.contains('mo')) return;
+        const x1 = Math.round(o.x) + .5, x2 = Math.round(o.ax) + .5, yb = t - 7;
+        svg += '<path d="' + (Math.abs(x2 - x1) < 2 ? 'M' + x1 + ' 0V' + t : 'M' + x1 + ' 0V' + (yb - 4) + 'Q' + x1 + ' ' + yb + ' ' + (x1 + (x2 > x1 ? 4 : -4)) + ' ' + yb + 'H' + (x2 + (x2 > x1 ? -4 : 4)) + 'Q' + x2 + ' ' + yb + ' ' + x2 + ' ' + (yb + 4) + 'V' + t) + '" stroke="' + st + '"/>';
+      });
+      h = placed.length ? y - 4 : 0;
+      let lds = box.querySelector(':scope > svg.lds');
+      if (!lds) { lds = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); lds.setAttribute('class', 'lds'); lds.setAttribute('aria-hidden', 'true'); box.insertBefore(lds, box.firstChild); }
+      lds.setAttribute('width', W); lds.setAttribute('height', Math.max(1, h)); lds.innerHTML = svg;
+    } else {
+      placed.forEach(o => { o.el.style.top = (o.k * rh) + 'px'; });
+      h = rows.length * rh;
+    }
+    box.style.height = h + 'px';
   });
-  return head + lensBar(cols) + key + '<div class="card hz"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div' + (phone() ? ' title="' + MONTH[m[1] - 1] + ' ' + m[0] + '"' : '') + '>' + (phone() ? MON[m[1] - 1].slice(0, months.length > 8 ? 1 : 3) : MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '')) + '</div>').join('') + '</div>' +
-    '<div style="position:relative">' + crunchStrip(weeks, x) + lanes + '<div class="hzl"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
-    '<div class="sec"><h2>Coming up in the next five weeks' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2></div><div class="card agenda">' + (ag || '<p class="muted" style="padding:20px 0">Nothing due.</p>') + '</div>';
+}
+let hzT = 0;
+addEventListener('resize', () => { clearTimeout(hzT); hzT = setTimeout(() => { if (S.route && S.route.name === 'today' && S.home === 'tl') hzLayout(); }, 80); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.route && S.route.name === 'today') hzLayout(); });
+// open or fold a goal, keeping its row where it was on the screen
+function hzKeep(id, fn) {
+  const sel = '.hxr[data-g="' + CSS.escape(id) + '"]', row = $(sel), y = row ? row.getBoundingClientRect().top : null;
+  fn(); render(false);
+  const n = $(sel); if (n && y !== null) window.scrollBy(0, n.getBoundingClientRect().top - y);
+}
+function hzToggle(id) {
+  hzKeep(id, () => { S.hzOpen[id] = !S.hzOpen[id]; S.hzJust = S.hzOpen[id] ? id : ''; });
+  S.hzJust = '';
+  const b = $('.hxr[data-g="' + CSS.escape(id) + '"] .gtg'); if (b) b.focus({ preventScroll: true });
 }
 // ---- 4-forms.js
 
@@ -1964,7 +2271,7 @@ function palDraw(q) {
     .map(p => ({ grp: 'People', html: avatar(p.person, 28) + '<span>' + esc(p.person) + '</span><span class="s">' + esc(p.role || p.team) + '</span>', go: () => openSheet('person:' + p.person) })) : [];
   const nConf = S.base.goals.filter(g => L.yes(g.confidential)).length;
   const acts = [['Plan a new goal', 'flag', () => openPlan()], ['Add a task', 'plus', () => taskForm({})], ['Add an approval chain', 'approve', () => chainForm({})], ['Add a milestone', 'ms', () => msForm({})],
-    ['Start the weekly review', 'eye', () => openReview()], ['See who to nudge', 'bell', () => { S.work.seg = 'nudge'; go('work'); }], ['Open the horizon', 'clock', () => go('calendar')],
+    ['Start the weekly review', 'eye', () => openReview()], ['See who to nudge', 'bell', () => { S.work.seg = 'nudge'; go('work'); }], ['Show the whole plan', 'clock', () => { S.home = 'tl'; sess('gt.home', 'tl'); S.zoom = 'all'; sess('gt.zoom', 'all'); go('today'); }],
     ['Add a person', 'HR', () => { S.newTeam = false; openSheet('person:new:'); }], ['Add a team', 'HR', () => openSheet('team:new')]]
     .concat(nConf ? [[S.showConf ? 'Hide confidential goals' : 'Show confidential goals', 'lock', () => setConf(!S.showConf)]] : [])
     .concat(DEMO ? [['Reset the sample data', 'refresh', resetDemo]] : [['Refresh from the Google Sheet', 'refresh', () => refreshNow()]])
@@ -2158,11 +2465,12 @@ document.addEventListener('click', e => {
   if (d.cell) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else { closePop(); peek(c); } return; }
   if (d.pkclose !== undefined) { closePop(true); return; }
   if (d.lens) { setLens(d.lens); return; }
-  if (d.focus !== undefined) { e.preventDefault(); closePop(); if (S.route.name === 'today' || S.route.name === 'calendar') setFocus(d.focus); else { S.focus = d.focus; sess('gt.focus', d.focus || null); go('today'); } return; }
+  if (d.focus !== undefined) { e.preventDefault(); closePop(); if (S.route.name === 'today') setFocus(d.focus); else { S.focus = d.focus; sess('gt.focus', d.focus || null); go('today'); } return; }
   if (d.gostate) { e.preventDefault(); closePop(); const p = d.gostate.split('|'); snapPrev(); if (p[1] && p[1] !== COMMON) S.stateSel[p[0]] = p[1]; else delete S.stateSel[p[0]]; S.lastGoal = p[0]; go('goal-' + p[0]); return; }
-  if (d.hzmore) { S.hzAll[d.hzmore] = !S.hzAll[d.hzmore]; render(false); return; }
-  if (d.hzt) { S.hzOpen[d.hzt] = !hzIsOpen(d.hzt); render(false); return; }
-  if (d.hzall !== undefined) { const open = d.hzall === '1'; $$('[data-hzt]').forEach(x => { S.hzOpen[x.dataset.hzt] = open; }); render(false); return; }
+  if (d.hzg) { e.preventDefault(); hzToggle(d.hzg, c); return; }
+  if (d.hzall) { e.preventDefault(); hzKeep(d.hzall, () => { S.hzAll[d.hzall] = !S.hzAll[d.hzall]; }); return; }
+  if (d.zoom) { setZoom(d.zoom); return; }
+  if (d.home) { setHome(d.home); return; }
   if (d.crunch) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else { closePop(); crunchMenu(c); } return; }
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.palx) { closePalette(); return; }
