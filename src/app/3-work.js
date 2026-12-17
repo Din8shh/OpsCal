@@ -73,41 +73,7 @@ function journeyMarks(list, x, stations) {
   }).join('');
 }
 const APL = '<span class="apl">' + icon('approve', 13) + 'Approval</span> ';
-function viewHorizon() {
-  const goals = active();
-  const head = '<section class="hero"><div class="eyebrow">The horizon</div><h1>Every goal on one line of time.</h1><p class="lede">Each bar runs from a goal\'s start to its flag. The coloured part is work done; if it trails the Today line, the goal is behind pace.</p>' +
-    '<div class="hzkey"><span><i class="k s"></i>Milestone</span><span><i class="k hm ap"></i>Approval</span><span><i class="k hm od"></i>Overdue, with days late</span></div></section>';
-  if (!goals.length) return head + '<div class="card empty" style="margin-top:26px"><h3>No goals in motion</h3><p>Plan a goal and it shows here as a bar from its start to its target date.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>';
-  const s0 = goals.reduce((m, g) => g.start && g.start < m ? g.start : m, S.today), e0 = goals.reduce((m, g) => g.target > m ? g.target : m, S.today);
-  const a = P(s0), b = P(e0), months = [];
-  let y = a.y, mo = a.m;
-  while ((y < b.y || (y === b.y && mo <= b.m)) && months.length < 48) { months.push([y, mo]); mo++; if (mo > 12) { mo = 1; y++; } }
-  const first = months[0][0] + '-' + String(months[0][1]).padStart(2, '0') + '-01';
-  const lm = months[months.length - 1], last = (lm[1] === 12 ? lm[0] + 1 : lm[0]) + '-' + String(lm[1] === 12 ? 1 : lm[1] + 1).padStart(2, '0') + '-01';
-  const span = Math.max(1, L.diff(last, first)), x = d => clamp(L.diff(d, first) / span * 100, 0, 100);
-  const lanes = goals.map((g, i) => {
-    const ms = D.milestones.filter(m => m.goal === g.id), st = g.start || S.today, w = Math.max(.5, x(g.target) - x(st));
-    return '<div class="lane"><a class="lt" href="#goal-' + esc(g.id) + '">' + ring(g, 34, { center: false, now: false }) + '<span>' + esc(g.title) + '<small>' + esc(say(g).t) + '</small></span></a><div class="lb">' +
-      '<div class="bar2 tone-' + tone(g.health) + '" style="left:' + x(st).toFixed(2) + '%;width:' + w.toFixed(2) + '%;--w:' + (g.pct || 0) + '%;--i:' + i + '"><i></i></div>' +
-      ms.map(m => '<a class="s' + (m.done ? ' done' : '') + '" href="#goal-' + esc(g.id) + '" style="left:' + x(m.due).toFixed(2) + '%" title="' + esc(m.title + ', ' + (m.done ? 'done' : 'by ' + fmt(m.due))) + '" aria-label="' + esc(m.title) + '"></a>').join('') +
-      marks(g, x) +
-      '<span class="tg" style="left:' + x(g.target).toFixed(2) + '%" title="Target ' + fmt(g.target) + '"><svg width="14" height="30" viewBox="0 0 22 48" aria-hidden="true"><path d="M2 2v46" stroke="currentColor" stroke-width="3"/><path d="M3 3h15l-3.5 5L18 13H3z" fill="currentColor"/></svg></span></div></div>';
-  }).join('');
-  const items = [];
-  for (let i = 0; i < 35; i++) { const d = L.addDays(S.today, i); eventsOn(d).forEach(e => items.push(Object.assign({ d }, e))); }
-  const overdue = D.tasks.filter(t => !t.done && t.overdueBy > 0 && isActive(t.goal)).sort(byKey(t => t.currentDeadline));
-  const wk = d => { const n = L.diff(d, S.today); return n < 7 ? 'This week' : n < 14 ? 'Next week' : 'In ' + Math.floor(n / 7) + ' weeks'; };
-  let lastW = '', ag = '';
-  if (overdue.length) ag += '<div class="wk" style="color:var(--bad-ink)">Overdue</div>' + overdue.map(t => '<button class="ag" type="button" data-open="' + esc(t.id) + '"><span class="dt">' + DAYN[dow(t.currentDeadline)] + ' ' + fmt(t.currentDeadline) + '</span><span>' + (t.type === 'Approval' ? APL : '') + esc(t.title) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[t.goal].title) + (t.owner ? ' · ' + (t.type === 'Approval' ? 'with ' : '') + esc(t.owner) : '') + '</span></span><span class="st tone-bad">' + esc(t.lateText || 'Overdue') + '</span></button>').join('');
-  items.forEach(e => {
-    const w = wk(e.d); if (w !== lastW) { ag += '<div class="wk">' + w + '</div>'; lastW = w; }
-    const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : (e.a ? APL : '') + esc(e.t)) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (e.id && M.t[e.id].owner ? ' · ' + (e.a ? 'with ' : '') + esc(M.t[e.id].owner) : '') + '</span></span>' + (e.id ? '<span class="st tone-' + stTone(M.t[e.id].status) + '">' + esc(M.t[e.id].status) + '</span>' : '<span></span>');
-    ag += e.id ? '<button class="ag" type="button" data-open="' + esc(e.id) + '">' + inner + '</button>' : '<a href="#goal-' + esc(e.g) + '">' + inner + '</a>';
-  });
-  return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div' + (phone() ? ' title="' + MONTH[m[1] - 1] + ' ' + m[0] + '"' : '') + '>' + (phone() ? MON[m[1] - 1].slice(0, months.length > 8 ? 1 : 3) : MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '')) + '</div>').join('') + '</div>' +
-    '<div style="position:relative">' + lanes + '<div class="hzl"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
-    '<div class="sec"><h2>Coming up in the next five weeks</h2></div><div class="card agenda">' + (ag || '<p class="muted" style="padding:20px 0">Nothing due.</p>') + '</div>';
-}
+// viewHorizon lives in 3b-horizon.js
 
 // ================================================================ People
 function viewPeople() {

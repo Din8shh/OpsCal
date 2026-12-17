@@ -176,58 +176,34 @@ function navigate() {
 }
 
 // ================================================================ Today
-function brief(goals) {
-  const off = goals.filter(g => g.health === 'Off track'), risk = goals.filter(g => g.health === 'At risk');
-  const need = off.length + risk.length;
-  const head = !goals.length ? 'No goals in motion yet.' : need ? word(need) + ' goal' + (need === 1 ? ' needs' : 's need') + ' you today.' : 'Every goal is on pace.';
-  const lines = off.map(g => '<b>' + esc(g.title) + '</b> ' + (g.daysLeft < 0 ? 'is past its target by ' + plural(-g.daysLeft, 'day') : g.daysToSpare < 0 ? 'is forecast ' + plural(-g.daysToSpare, 'day') + ' late' : 'is off track') + '.')
-    .concat(risk.map(g => { const lm = g.holdup ? null : lateMs(g); return '<b>' + esc(g.title) + '</b> ' + (g.holdup ? 'is held up by ' + esc(g.holdup.toLowerCase()) : lm ? 'has a late milestone: ' + esc(lm.m.title) + ' ' + esc(lm.why) : 'has work slipping') + '.'; }));
-  const others = goals.length - need;
-  if (need && others > 0) lines.push(word(others) + ' other' + (others === 1 ? ' is' : 's are') + ' on pace.');
-  if (!goals.length) lines.push('Start from the finish line: name the outcome and its date, then plan backwards.');
-  return { head, lines };
-}
-function viewToday() {
-  const goals = active(), att = attention(), d = S.today, p = P(d), b = brief(goals);
-  const cards = goals.map((g, i) => {
-    const v = gv(g), s = say(v);
-    return '<a class="card gcard tone-' + tone(v.health) + '" href="#goal-' + esc(g.id) + '" style="--i:' + i + '">' +
-      ring(g, 132, { vt: S.lastGoal === g.id ? 'hero-ring' : '' }) +
-      '<h3>' + esc(g.title) + lockTag(g) + '</h3>' +
-      '<div class="say">' + icon(s.ic, 15) + '<span>' + esc(s.t) + '</span></div>' + who(g.owner, 22) + '</a>';
-  }).join('') + '<button type="button" class="card gcard rise newcard" data-act="plan" style="--i:' + goals.length + '">' +
-    '<span class="nc">' + icon('plus', 34) + '</span><b>Plan a new goal</b><span>Start from the finish line</span></button>';
-  const past = D.goals.filter(g => g.state !== 'Active');
-  const hero = '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + '</div><h1>' + esc(b.head) + '</h1><p class="lede">' + b.lines.join(' ') + '</p></section>';
-  const goalsH = '<div class="sec"><h2>Goals, nearest finish first</h2><span class="aside wide">Outer ring is time used, inner ring is work done</span></div><div class="goals">' + cards + '</div>';
-  const nudgeH = '<section><div class="sec"><h2>Who to nudge</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>';
-  const feedH = '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(D.updates.filter(u => !u.goal || isActive(u.goal)).slice(0, 6), true) + '</div></section>';
-  const pastH = past.length ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
-    past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '';
-  // On a phone: the goals slide sideways, then who to nudge, the week and the latest news, one under another
-  if (phone()) return hero + goalsH + nudgeH + '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Horizon</a></div>' + weekPhone() + feedH + pastH;
-  return hero + goalsH + ribbon(goals) + '<div class="two">' + nudgeH + feedH + '</div>' +
-    '<div class="sec"><h2>The next seven days</h2><a class="aside" href="#calendar">Open the horizon</a></div>' + week() + pastH;
-}
-function ribbon(goals) {
-  if (!goals.length) return '';
-  const end = goals.reduce((m, g) => g.target > m ? g.target : m, S.today), span = Math.max(1, L.diff(end, S.today));
-  const pins = goals.map((g, i) => ({ g, x: 4 + clamp(L.diff(g.target, S.today), 0, span) / span * 92, i }));
-  return '<div class="ribbon rise" role="img" aria-label="Countdown to each goal\'s target date"><div class="ln"></div>' +
-    '<div class="pin today dn first" style="left:4%"><span class="dot"></span><span class="lab"><b>Today</b>' + fmt(S.today) + '</span></div>' +
-    pins.map(o => '<a class="pin ' + (o.i % 2 ? 'dn' : 'up') + (o.i === pins.length - 1 && o.x > 80 ? ' last' : '') + ' tone-' + tone(o.g.health) + '" style="left:' + o.x.toFixed(2) + '%" href="#goal-' + esc(o.g.id) + '"><span class="dot"></span><span class="lab"><b>' + esc(shortT(o.g.title)) + '</b>' + fmt(o.g.target) + '</span></a>').join('') + '</div>';
-}
 const shortT = t => t.length > 26 ? t.split(' ').slice(0, 3).join(' ') + '…' : t;
 const attTone = t => t.attention.tone === 'red' ? 'bad' : t.attention.tone === 'amber' ? 'warn' : t.attention.tone === 'violet' ? 'done' : 'mute';
+// The same task repeated in several states, for one person, reads as one line with the state codes
+function groupSame(list) {
+  const out = [], at = {};
+  list.forEach(t => { const k = t.goal + '|' + t.title + '|' + t.attention.badge; if (at[k] === undefined) { at[k] = out.length; out.push([t]); } else out[at[k]].push(t); });
+  return out;
+}
+function tagsOf(ts) {
+  if (ts.length === 1) return stTags(ts[0]);
+  const st = uniq([].concat.apply([], ts.map(t => t.statesEff || [])));
+  return st.length > 4 ? '<span class="stag" title="' + esc(st.join(', ')) + '">' + st.length + ' states</span>' : st.map(stateTag).join('');
+}
+const chaseLi = ts => { const t = ts[0]; return '<li><button type="button" data-open="' + esc(t.id) + '"><span class="tag tone-' + attTone(t) + '">' + esc(t.attention.badge) + '</span><span>' + esc(t.title) + tagsOf(ts) + '<span class="faint"> · ' + esc(M.g[t.goal].title) + '</span></span></button></li>'; };
+// Who to nudge: people with something late, blocked or waiting too long first; what is only due soon goes in a short list under them
 function chase(att) {
   if (!att.length) return '<div class="card" style="padding:28px;text-align:center"><b>Nobody to chase today.</b><p class="muted">Nothing is late, blocked or waiting too long.</p></div>';
-  const by = {}; att.forEach(t => { (by[t.owner || ''] = by[t.owner || ''] || []).push(t); });
-  return '<div class="card chase rise">' + Object.keys(by).map(n => {
+  const urgent = att.filter(t => t.attention.rank < 4), soon = att.filter(t => t.attention.rank >= 4);
+  const by = {}; urgent.forEach(t => { (by[t.owner || ''] = by[t.owner || ''] || []).push(t); });
+  const people = Object.keys(by).map(n => {
     const p = S.base.people.find(x => x.person === n) || {};
     return '<div class="person">' + avatar(n || '?', 44) + '<div><div class="nm">' + esc(n || 'No owner') + '</div><div class="role">' + esc([p.role, p.team].filter(Boolean).join(' · ')) + '</div><ul>' +
-      by[n].map(t => '<li><button type="button" data-open="' + esc(t.id) + '"><span class="tag tone-' + attTone(t) + '">' + esc(t.attention.badge) + '</span><span>' + esc(t.title) + '<span class="faint"> · ' + esc(M.g[t.goal].title) + '</span></span></button></li>').join('') +
-      '</ul></div>' + (n ? '<button class="btn sm" type="button" data-nudge="' + esc(n) + '">' + icon('bell', 15) + 'Nudge</button>' : '') + '</div>';
-  }).join('') + '</div>';
+      groupSame(by[n]).map(chaseLi).join('') + '</ul></div>' + (n ? '<button class="btn sm" type="button" data-nudge="' + esc(n) + '">' + icon('bell', 15) + 'Nudge</button>' : '') + '</div>';
+  }).join('');
+  const sb = {}; soon.forEach(t => { (sb[t.owner || ''] = sb[t.owner || ''] || []).push(t); });
+  const soonH = soon.length ? '<div class="soon"><div class="shd">Due in the next ' + plural(Number(settings().dueSoonDays) || 7, 'day') + '</div>' + Object.keys(sb).map(n =>
+    '<div class="srow">' + avatar(n || '?', 24) + '<b>' + esc(firstName(n) || 'No owner') + '</b><span>' + groupSame(sb[n]).map(ts => '<button type="button" data-open="' + esc(ts[0].id) + '">' + esc(ts[0].title) + tagsOf(ts) + '<span class="faint"> ' + esc(fmt(ts[0].currentDeadline)) + '</span></button>').join('<i>·</i>') + '</span></div>').join('') + '</div>' : '';
+  return '<div class="card chase rise">' + (people || '<p class="muted" style="padding:14px 4px 4px">Nothing is late, blocked or waiting too long.</p>') + soonH + '</div>';
 }
 function feed(list, showGoal) {
   if (!list.length) return '<p class="muted" style="padding:18px 0">No updates yet. Notes and status changes will show here.</p>';
@@ -235,29 +211,37 @@ function feed(list, showGoal) {
     (showGoal && M.g[u.goal] ? ' · <a href="#goal-' + esc(u.goal) + '">' + esc(M.g[u.goal].title) + '</a>' : '') + '</div></div></div>').join('');
 }
 function when(at) { at = String(at || ''); const d = at.slice(0, 10), t = at.slice(11, 16), n = d ? L.diff(S.today, d) : 99; return n === 0 ? 'Today' + (t ? ' ' + t : '') : n === 1 ? 'Yesterday' + (t ? ' ' + t : '') : n > 1 && n < 7 ? plural(n, 'day') + ' ago' : fmt(d); }
+// st: one state (or COMMON for Head office work); empty for everything
 function eventsOn(d, st) {
-  const ev = [], inSt = x => !st || (x.statesEff || []).indexOf(st) >= 0;
-  active().forEach(g => { if (g.target === d) ev.push({ k: 'goal', t: g.title + ' target', g: g.id }); });
+  const ev = [], ss = st === COMMON ? HO : st, inSt = x => !ss || (x.statesEff || []).indexOf(ss) >= 0;
+  active().forEach(g => {
+    const tg = g.stateTargets || {};
+    if (ss) { if ((tg[ss] || (!(g.states || []).length && st === COMMON ? g.target : '')) === d) ev.push({ k: 'goal', t: g.title + ' · ' + stShort(st) + ' date', g: g.id }); return; }
+    if (g.target === d) ev.push({ k: 'goal', t: g.title + ' target', g: g.id });
+    // a state's own date, before the goal's last one: shows each wave of a rollout
+    const early = (g.states || []).filter(s => tg[s] === d && d !== g.target);
+    if (early.length) ev.push({ k: 'goal', t: g.title + ' · ' + (early.length > 3 ? plural(early.length, 'state') : early.map(s => L.stateCode(s)).join(', ')) + ' date', g: g.id });
+  });
   D.milestones.forEach(m => { if (m.due === d && !m.done && isActive(m.goal) && inSt(m)) ev.push({ k: 'ms', t: m.title, g: m.goal }); });
-  D.tasks.forEach(t => { if (!t.done && !t.cancelled && t.currentDeadline === d && isActive(t.goal) && inSt(t)) ev.push({ k: 'task', t: t.title, id: t.id, g: t.goal, a: t.type === 'Approval' }); });
+  D.tasks.forEach(t => { if (!t.done && !t.cancelled && t.currentDeadline === d && isActive(t.goal) && (!st || inFocus(t, st))) ev.push({ k: 'task', t: t.title, id: t.id, g: t.goal, a: t.type === 'Approval' }); });
   return ev;
 }
-const evBtn = e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + '</button>'
+const evBtn = e => e.id ? '<button class="ev' + (e.a ? ' ap' : '') + '" type="button" data-open="' + esc(e.id) + '"' + (e.a ? ' title="Approval, with ' + esc(M.t[e.id].owner || 'no approver yet') + '"' : '') + '>' + (e.a ? icon('approve', 12) + ' ' : '') + esc(e.t) + stTags(M.t[e.id]) + '</button>'
   : '<a class="ev ' + e.k + '" href="#goal-' + esc(e.g) + '">' + (e.k === 'goal' ? '⚑ ' : '◆ ') + esc(e.t) + '</a>';
-function week() {
+function week(st) {
   let h = '';
   for (let i = 0; i < 7; i++) {
-    const d = L.addDays(S.today, i), w = dow(d), ev = eventsOn(d);
+    const d = L.addDays(S.today, i), w = dow(d), ev = eventsOn(d, st);
     h += '<div class="day' + (i === 0 ? ' today' : w === 0 || w === 6 ? ' wknd' : '') + '"><div><div class="dn">' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYN[w]) + '</div><div class="dd num">' + P(d).d + '</div></div>' +
       ev.map(evBtn).join('') + '</div>';
   }
   return '<div class="card week rise">' + h + '</div>';
 }
 // On a phone the week is a short list: only the days that have something due, and always today
-function weekPhone() {
+function weekPhone(st) {
   let h = '', any = false;
   for (let i = 0; i < 7; i++) {
-    const d = L.addDays(S.today, i), ev = eventsOn(d);
+    const d = L.addDays(S.today, i), ev = eventsOn(d, st);
     if (!ev.length && i) continue;
     any = any || ev.length > 0;
     h += '<div class="pday' + (i === 0 ? ' today' : '') + '"><div class="pd"><b>' + (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAYF[dow(d)]) + '</b><span class="num">' + fmt(d) + '</span></div><div class="pev">' +

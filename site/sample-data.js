@@ -1,154 +1,184 @@
-/* Sample data, shown when the site is not yet connected to the Google Sheet. "Today" is Friday 19-Mar-2027. */
-var SAMPLE_TODAY = '2027-03-19';
+/* Sample data, shown when the site is not yet connected to the Google Sheet. "Today" is Thursday 17-Dec-2026.
+   All goals and people are made up, to show several goals running across many states at once. */
+var SAMPLE_TODAY = '2026-12-17';
 var SAMPLE_DATA = (function () {
   function T(id, goal, milestone, title, owner, dependsOn, start, due, status, extra) {
     var t = { id: id, goal: goal, milestone: milestone, type: 'Task', title: title, team: '', owner: owner, supportingTeams: [], dependsOn: dependsOn,
-      start: start, due: due, revisedDue: '', status: status, statusSince: start, delayReason: '', remarks: '', doneOn: '', lastUpdated: start };
+      start: start, due: due, revisedDue: '', status: status, statusSince: start || '2026-12-15', delayReason: '', remarks: '', doneOn: '', lastUpdated: start || '2026-12-15' };
     for (var k in (extra || {})) t[k] = extra[k];
     if (t.doneOn) t.statusSince = t.doneOn;
     return t;
   }
   var AP = { type: 'Approval' };
   function x(a, b) { var o = {}; for (var k in a) o[k] = a[k]; for (var j in (b || {})) o[j] = b[j]; return o; }
-  function M(id, goal, title, due) { return { id: id, goal: goal, title: title, due: due, lastUpdated: '2027-01-04' }; }
+  function M(id, goal, title, due, states) { return { id: id, goal: goal, title: title, due: due, states: states || [], lastUpdated: '2026-12-15' }; }
   function U(id, at, who, goal, item, text) { return { id: id, at: at, who: who, goal: goal, item: item, text: text }; }
+  var HO = 'Head office';
+  function addDays(d, k) { var p = d.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + k)).toISOString().slice(0, 10); }
+  var tasks = [], n = 100;
+  function id() { n++; return 'T-0' + n; }
+  // the same piece of work in each state: one linked copy per state, owned there
+  function repeat(group, goal, milestone, title, rows, dependsOn, extra) {
+    return rows.map(function (r) {
+      var t = T(id(), goal, typeof milestone === 'function' ? milestone(r[0]) : milestone, title, r[1], (typeof dependsOn === 'function' ? dependsOn(r[0]) : dependsOn) || [], r[2], r[3], r[4] || 'Not started', x({ states: [r[0]], group: group }, x(extra, r[5])));
+      tasks.push(t); return t;
+    });
+  }
+  function add(t) { tasks.push(t); return t; }
+
+  // ---- G-01 Consolidate idle machines: one approval chain in Andhra Pradesh holds its move
+  [
+    T('T-0001', 'G-01', 'M-001', 'Move idle machines to the shared yard', 'Ravi K.', ['T-0006', 'T-0007'], '', '2026-12-31', 'Not started', { states: ['Andhra Pradesh'], group: 'R-001', supportingTeams: [HO] }),
+    T('T-0002', 'G-01', 'M-001', 'Move idle machines to the shared yard', 'Jignesh P.', [], '', '2027-01-07', 'Not started', { states: ['Gujarat'], group: 'R-001', supportingTeams: [HO] }),
+    T('T-0003', 'G-01', 'M-001', 'Move idle machines to the shared yard', 'Ravi K.', [], '', '2026-12-31', 'Not started', { states: ['Karnataka'], group: 'R-001', supportingTeams: [HO] }),
+    T('T-0004', 'G-01', 'M-001', 'Move idle machines to the shared yard', 'Sachin D.', [], '', '2027-01-07', 'Not started', { states: ['Maharashtra'], group: 'R-001', supportingTeams: [HO] }),
+    T('T-0005', 'G-01', 'M-001', 'Move idle machines to the shared yard', 'Ravi K.', [], '', '2026-12-31', 'Not started', { states: ['Telangana'], group: 'R-001', supportingTeams: [HO] }),
+    T('T-0006', 'G-01', 'M-001', 'Business Head approval: Machine move cost', 'Arjun M.', [], '', '2026-12-16', 'Waiting', x(AP, { states: ['Andhra Pradesh'], statusSince: '2026-12-15' })),
+    T('T-0007', 'G-01', 'M-001', 'Finance approval: Machine move cost', 'Priya S.', ['T-0006'], '', '2026-12-18', 'Not started', x(AP, { states: ['Andhra Pradesh'] })),
+    T('T-0008', 'G-01', '', 'Find the new yard', 'Meera J.', [], '', '2026-12-20', 'Not started', { states: ['Maharashtra'] })
+  ].forEach(add);
+
+  // ---- G-02 Budget plan for FY 2027-28: every state sends its budget, Head office puts it together
+  add(T('T-0101', 'G-02', 'M-010', 'Share budget template and assumptions', 'Priya S.', [], '2026-11-25', '2026-12-05', 'Done', { states: [HO], doneOn: '2026-12-04' }));
+  n = 101;
+  var sub = repeat('R-010', 'G-02', 'M-010', 'Submit the state budget', [
+    ['Andhra Pradesh', 'Ravi K.', '2026-12-07', '2026-12-24', 'In progress'],
+    ['Gujarat', 'Jignesh P.', '2026-12-07', '2026-12-18', 'Done', { doneOn: '2026-12-14' }],
+    ['Haryana', 'Manoj T.', '2026-12-07', '2026-12-20', 'In progress'],
+    ['Karnataka', 'Ravi K.', '2026-12-07', '2026-12-24', 'In progress'],
+    ['Madhya Pradesh', 'Vikram S.', '2026-12-07', '2026-12-21', 'In progress'],
+    ['Maharashtra', 'Sachin D.', '2026-12-07', '2026-12-22', 'In progress'],
+    ['Punjab', 'Harpreet K.', '2026-12-07', '2026-12-15', 'In progress'],
+    ['Rajasthan', 'Farhan A.', '2026-12-07', '2026-12-18', 'Done', { doneOn: '2026-12-16' }],
+    ['Telangana', 'Ravi K.', '2026-12-07', '2026-12-24', 'In progress'],
+    ['Uttar Pradesh', 'Alok S.', '2026-12-07', '2026-12-15', 'Blocked', { statusSince: '2026-12-13', delayReason: 'Plant-wise cost data not received from Finance', blockerType: 'Internal team', clearBy: 'Priya S.', clearDate: '2026-12-16' }]
+  ], ['T-0101']);
+  var rev = repeat('R-011', 'G-02', 'M-010', 'Review the state budget with Finance', sub.map(function (t) { return [t.states[0], 'Priya S.', '2026-12-26', '2027-01-08']; }), function (s) { return [sub.filter(function (t) { return t.states[0] === s; })[0].id]; });
+  add(T('T-0131', 'G-02', 'M-011', 'Put together the company budget', 'Priya S.', rev.map(function (t) { return t.id; }), '2027-01-11', '2027-01-25', 'Not started', { states: [HO] }));
+  add(T('T-0132', 'G-02', 'M-011', 'Business Head approval: FY 2027-28 budget', 'Arjun M.', ['T-0131'], '2027-01-26', '2027-02-05', 'Not started', x(AP, { states: [HO] })));
+  add(T('T-0133', 'G-02', 'M-011', 'Board pack sent', 'Priya S.', ['T-0132'], '2027-02-06', '2027-02-15', 'Not started', { states: [HO] }));
+
+  // ---- G-03 Attendance app, in three waves. Head office sets it up once; every state waits on that.
+  n = 200;
+  add(T('T-0201', 'G-03', 'M-020', 'Choose the app vendor', 'Kiran D.', [], '2026-11-20', '2026-12-04', 'Done', { states: [HO], doneOn: '2026-12-04' }));
+  add(T('T-0202', 'G-03', 'M-020', 'Business Head approval: App licences', 'Arjun M.', ['T-0201'], '2026-12-05', '2026-12-14', 'Waiting', x(AP, { states: [HO], statusSince: '2026-12-09' })));
+  add(T('T-0203', 'G-03', 'M-020', 'Set up the app and shift rules', 'Kiran D.', ['T-0202'], '2026-12-15', '2027-01-25', 'Not started', { states: [HO] }));
+  add(T('T-0204', 'G-03', 'M-020', 'Test with Head office staff', 'Anita M.', ['T-0203'], '2027-01-26', '2027-01-31', 'Not started', { states: [HO] }));
+  n = 210;
+  var wave = { 'Haryana': 1, 'Punjab': 1, 'Uttar Pradesh': 1, 'Rajasthan': 2, 'Gujarat': 2, 'Madhya Pradesh': 2, 'Maharashtra': 3 };
+  var wms = function (s) { return ['', 'M-021', 'M-022', 'M-023'][wave[s]]; };
+  var heads = { 'Haryana': 'Manoj T.', 'Punjab': 'Harpreet K.', 'Uttar Pradesh': 'Alok S.', 'Rajasthan': 'Farhan A.', 'Gujarat': 'Jignesh P.', 'Madhya Pradesh': 'Vikram S.', 'Maharashtra': 'Sachin D.' };
+  var W = { 1: ['2027-01-15', '2027-01-31', '2027-02-01', '2027-02-25'], 2: ['2027-02-20', '2027-03-10', '2027-03-15', '2027-04-10'], 3: ['2027-04-05', '2027-04-25', '2027-05-01', '2027-05-28'] };
+  var states3 = Object.keys(wave);
+  repeat('R-020', 'G-03', wms, 'Install entry devices at the gate', states3.map(function (s) { return [s, 'Deepak R.', W[wave[s]][0], W[wave[s]][1]]; }), ['T-0202']);
+  repeat('R-021', 'G-03', wms, 'Train supervisors and go live', states3.map(function (s) { return [s, heads[s], W[wave[s]][2], W[wave[s]][3]]; }), function (s) { return ['T-0204', tasks.filter(function (t) { return t.group === 'R-020' && t.states[0] === s; })[0].id]; });
+
+  // ---- G-04 Start Madhya Pradesh operations
+  [
+    T('T-0301', 'G-04', 'M-030', 'Shortlist sites', 'Vikram S.', [], '2026-12-01', '2026-12-12', 'Done', { states: ['Madhya Pradesh'], doneOn: '2026-12-10' }),
+    T('T-0302', 'G-04', 'M-030', 'Legal check of the lease', 'Meera J.', ['T-0301'], '2026-12-11', '2027-01-10', 'In progress', { states: [HO] }),
+    T('T-0303', 'G-04', 'M-030', 'Business Head approval: Site lease', 'Arjun M.', ['T-0302'], '2027-01-11', '2027-01-20', 'Not started', x(AP, { states: [HO] })),
+    T('T-0304', 'G-04', 'M-030', 'Sign the lease', 'Vikram S.', ['T-0303'], '2027-01-21', '2027-01-31', 'Not started', { states: ['Madhya Pradesh'] }),
+    T('T-0305', 'G-04', 'M-031', 'Identify machines needed', 'Imran S.', ['T-0304'], '2027-02-01', '2027-02-28', 'Not started', { states: ['Madhya Pradesh'] }),
+    T('T-0306', 'G-04', 'M-031', 'Place the equipment order', 'Imran S.', ['T-0305'], '2027-03-01', '2027-03-20', 'Not started', { states: ['Madhya Pradesh'] }),
+    T('T-0307', 'G-04', 'M-032', 'Hire and train the site team', 'Anita M.', ['T-0304'], '2027-03-01', '2027-05-31', 'Not started', { states: ['Madhya Pradesh'] }),
+    T('T-0308', 'G-04', 'M-032', 'Factory licence', 'Meera J.', ['T-0304'], '2027-02-01', '2027-04-30', 'Not started', { states: ['Madhya Pradesh'] }),
+    T('T-0309', 'G-04', 'M-032', 'First shift goes live', 'Vikram S.', ['T-0306', 'T-0307', 'T-0308'], '2027-06-01', '2027-06-15', 'Not started', { states: ['Madhya Pradesh'] })
+  ].forEach(add);
+
+  // ---- G-05 Monsoon readiness: the south first, the north last
+  add(T('T-0401', 'G-05', 'M-040', 'Agree the pre-monsoon checklist', 'Imran S.', [], '2026-12-10', '2026-12-24', 'In progress', {}));
+  add(T('T-0402', 'G-05', 'M-041', 'Finance approval: Repairs budget', 'Priya S.', ['T-0401'], '2027-02-01', '2027-02-28', 'Not started', x(AP, {})));
+  var mons = [['Karnataka', 'Ravi K.', '2027-05-31'], ['Maharashtra', 'Sachin D.', '2027-06-05'], ['Gujarat', 'Jignesh P.', '2027-06-10'], ['Madhya Pradesh', 'Vikram S.', '2027-06-15'], ['Rajasthan', 'Farhan A.', '2027-06-20']];
+  n = 410;
+  repeat('R-030', 'G-05', 'M-040', 'Roof and drainage survey', mons.map(function (r) { return [r[0], r[1], '2027-01-04', '2027-01-30']; }), ['T-0401']);
+  repeat('R-031', 'G-05', 'M-041', 'Roof and drain repairs', mons.map(function (r) { return [r[0], 'Deepak R.', '2027-03-01', addDays(r[2], -21)]; }), function (s) { return ['T-0402', tasks.filter(function (t) { return t.group === 'R-030' && t.states[0] === s; })[0].id]; });
+  repeat('R-032', 'G-05', 'M-042', 'Final readiness check', mons.map(function (r) { return [r[0], r[1], addDays(r[2], -14), r[2]]; }), function (s) { return [tasks.filter(function (t) { return t.group === 'R-031' && t.states[0] === s; })[0].id]; });
+
+  // ---- G-06 ISO 9001 (Head office only)
+  [
+    T('T-0501', 'G-06', 'M-050', 'Appoint the ISO consultant', 'Meera J.', [], '2026-12-01', '2026-12-10', 'Done', { doneOn: '2026-12-09' }),
+    T('T-0502', 'G-06', 'M-050', 'Gap assessment', 'Meera J.', ['T-0501'], '2026-12-11', '2027-01-15', 'In progress', {}),
+    T('T-0503', 'G-06', 'M-050', 'Write the quality manual', 'Meera J.', ['T-0502'], '2027-01-16', '2027-03-15', 'Not started', { supportingTeams: ['Operations', 'Maintenance'] }),
+    T('T-0504', 'G-06', 'M-051', 'Internal audit', 'Meera J.', ['T-0503'], '2027-03-16', '2027-04-30', 'Not started', {}),
+    T('T-0505', 'G-06', 'M-051', 'Management review sign-off', 'Arjun M.', ['T-0504'], '2027-05-01', '2027-05-20', 'Not started', AP),
+    T('T-0506', 'G-06', 'M-052', 'Certification audit', 'Meera J.', ['T-0505'], '2027-06-15', '2027-07-20', 'Not started', {})
+  ].forEach(add);
+
+  var states10 = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh'];
   return {
     settings: { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3],
-      states: ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'],
-      approvalChain: ['Head office', 'Business Head', 'Finance'],
+      states: states10.concat([HO]),
+      approvalChain: [HO, 'Business Head', 'Finance'],
       areas: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing'],
-      teams: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', 'Head office'] },
+      teams: ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance', 'Tech', 'Marketing', 'Business Head', 'Strategy', HO] },
     people: [
-      { team: 'Maintenance', person: 'Ravi K.', role: 'Maintenance Lead', active: true },
-      { team: 'Operations', person: 'Sunil P.', role: 'Operations Manager', active: true },
-      { team: 'HR', person: 'Anita M.', role: 'HR Manager', active: true },
-      { team: 'Finance', person: 'Priya S.', role: 'Finance Manager', active: true },
-      { team: 'Compliance', person: 'Meera J.', role: 'Compliance Officer', active: true },
-      { team: 'Tech', person: 'Kiran D.', role: 'IT Lead', active: true },
-      { team: 'Marketing', person: 'Neha R.', role: 'Marketing Lead', active: true },
-      { team: 'Business Head', person: 'Arjun M.', role: 'Business Head', active: true },
-      { team: 'Strategy', person: 'Dinesh Y.', role: 'Strategy', active: true },
-      { team: 'Head office', person: 'Rohit V.', role: 'Head office controller', active: true },
-      { team: 'Head office', person: 'Kavita N.', role: 'Legal and admin', active: true },
-      { team: 'Finance', person: 'Amit G.', role: 'Accounts', active: true, states: ['Haryana', 'Punjab'] },
-      { team: 'HR', person: 'Sana K.', role: 'HR Executive', active: true, states: ['Madhya Pradesh', 'Rajasthan', 'Gujarat'] },
-      { team: 'Maintenance', person: 'Deepak R.', role: 'Maintenance Engineer', active: true, states: ['Haryana', 'Punjab'] },
-      { team: 'Maintenance', person: 'Imran S.', role: 'Maintenance Engineer', active: true, states: ['Madhya Pradesh', 'Rajasthan'] },
-      { team: 'Operations', person: 'Farhan A.', role: 'State head', active: true, state: 'Rajasthan', states: ['Rajasthan'] },
+      { team: 'Operations', person: 'Ravi K.', role: 'Regional head, AP, KA, TS', active: true, states: ['Andhra Pradesh', 'Karnataka', 'Telangana'] },
       { team: 'Operations', person: 'Jignesh P.', role: 'State head', active: true, state: 'Gujarat', states: ['Gujarat'] },
-      { team: 'Operations', person: 'Vikram S.', role: 'State head', active: true, state: 'Madhya Pradesh', states: ['Madhya Pradesh'] },
+      { team: 'Operations', person: 'Sachin D.', role: 'State head', active: true, state: 'Maharashtra', states: ['Maharashtra'] },
+      { team: 'Strategy', person: 'Dinesh Y.', role: 'Strategy', active: true },
+      { team: 'Business Head', person: 'Arjun M.', role: 'Business Head', active: true },
+      { team: 'Finance', person: 'Priya S.', role: 'Finance Manager', active: true },
+      { team: 'Compliance', person: 'Meera J.', role: 'Compliance', active: true },
+      { team: 'Maintenance', person: 'Deepak R.', role: 'Manager', active: true },
+      { team: 'Maintenance', person: 'Imran S.', role: 'Head', active: true },
+            { team: 'Operations', person: 'Manoj T.', role: 'State head', active: true, state: 'Haryana', states: ['Haryana'] },
       { team: 'Operations', person: 'Harpreet K.', role: 'State head', active: true, state: 'Punjab', states: ['Punjab'] },
-      { team: 'Operations', person: 'Manoj T.', role: 'State head', active: true, state: 'Haryana', states: ['Haryana'] },
-      { team: 'Operations', person: 'Srinivas R.', role: 'State head', active: true, state: 'Telangana', states: ['Telangana'] }
+      { team: 'Operations', person: 'Alok S.', role: 'State head', active: true, state: 'Uttar Pradesh', states: ['Uttar Pradesh'] },
+      { team: 'Operations', person: 'Farhan A.', role: 'State head', active: true, state: 'Rajasthan', states: ['Rajasthan'] },
+      { team: 'Operations', person: 'Vikram S.', role: 'State head', active: true, state: 'Madhya Pradesh', states: ['Madhya Pradesh'] },
+      { team: 'Tech', person: 'Kiran D.', role: 'IT Lead', active: true },
+      { team: 'HR', person: 'Anita M.', role: 'HR Manager', active: true }
     ],
     goals: [
-      { id: 'G-01', title: 'Move payroll to the new HR system', doneMeans: 'April payroll runs fully on the new system', target: '2027-04-01', owner: 'Kiran D.', area: 'Tech', priority: 'High', state: 'Active', states: ['Head office'] },
-      { id: 'G-02', title: 'Start Madhya Pradesh operations', doneMeans: 'First shift running at the MP site', target: '2027-06-15', owner: 'Sunil P.', area: 'Operations', priority: 'High', state: 'Active', states: ['Madhya Pradesh'] },
-      { id: 'G-03', title: 'Monsoon readiness for all lines', doneMeans: 'All lines pass the pre-monsoon check', target: '2027-06-30', owner: 'Ravi K.', area: 'Maintenance', priority: 'Medium', state: 'Active', states: ['Madhya Pradesh', 'Rajasthan', 'Gujarat'] },
-      { id: 'G-04', title: 'ISO 9001 certification', doneMeans: 'Certificate issued by the audit body', target: '2027-07-31', owner: 'Meera J.', area: 'Compliance', priority: 'Medium', state: 'Active', states: ['Head office'] },
-      { id: 'G-06', title: 'Acquire a running plant in Telangana', doneMeans: 'Purchase agreement signed and plant handed over', target: '2027-09-30', owner: 'Arjun M.', area: 'Operations', priority: 'High', state: 'Active', confidential: true, states: ['Telangana'] },
-      { id: 'G-05', title: 'Renew the factory fire licence', doneMeans: 'Renewed licence on file', target: '2027-02-28', owner: 'Meera J.', area: 'Compliance', priority: 'High', state: 'Achieved', states: ['Head office'] }
+      { id: 'G-01', title: 'Consolidate idle machines', doneMeans: 'Idle machines moved to shared yards and the yard teams merged', start: '2026-12-15', target: '2027-01-15', owner: 'Dinesh Y.', area: 'Operations', priority: 'High', state: 'Active', confidential: true, states: ['Andhra Pradesh', 'Gujarat', 'Karnataka', 'Maharashtra', 'Telangana'] },
+      { id: 'G-02', title: 'Budget plan for FY 2027-28', doneMeans: 'Budget approved and sent to the board', start: '2026-11-25', target: '2027-02-15', owner: 'Priya S.', area: 'Finance', priority: 'High', state: 'Active', states: states10.concat([HO]) },
+      { id: 'G-03', title: 'Attendance app in seven states', doneMeans: 'Every plant marks attendance on the app', start: '2026-11-20', target: '2027-05-31', owner: 'Kiran D.', area: 'Tech', priority: 'Medium', state: 'Active', states: ['Haryana', 'Punjab', 'Uttar Pradesh', 'Rajasthan', 'Gujarat', 'Madhya Pradesh', 'Maharashtra', HO] },
+      { id: 'G-04', title: 'Start Madhya Pradesh operations', doneMeans: 'First shift running at the MP site', start: '2026-12-01', target: '2027-06-15', owner: 'Vikram S.', area: 'Operations', priority: 'High', state: 'Active', states: ['Madhya Pradesh', HO] },
+      { id: 'G-05', title: 'Monsoon readiness for all plants', doneMeans: 'Every plant passes the pre-monsoon check', start: '2026-12-10', target: '2027-06-20', owner: 'Imran S.', area: 'Maintenance', priority: 'Medium', state: 'Active', states: ['Karnataka', 'Maharashtra', 'Gujarat', 'Madhya Pradesh', 'Rajasthan'] },
+      { id: 'G-06', title: 'ISO 9001 certification', doneMeans: 'Certificate issued by the audit body', start: '2026-12-01', target: '2027-07-31', owner: 'Meera J.', area: 'Compliance', priority: 'Medium', state: 'Active', states: [HO] }
     ],
     goalStates: [
-      { goal: 'G-01', state: 'Head office', target: '2027-04-01' },
-      { goal: 'G-02', state: 'Madhya Pradesh', target: '2027-06-15' },
-      { goal: 'G-03', state: 'Madhya Pradesh', target: '2027-06-30' },
-      { goal: 'G-03', state: 'Rajasthan', target: '2027-06-28' },
-      { goal: 'G-03', state: 'Gujarat', target: '2027-06-30' },
-      { goal: 'G-04', state: 'Head office', target: '2027-07-31' },
-      { goal: 'G-05', state: 'Head office', target: '2027-02-28' },
-      { goal: 'G-06', state: 'Telangana', target: '2027-09-30' }
-    ],
+      { goal: 'G-01', state: 'Andhra Pradesh', target: '2026-12-31' },
+      { goal: 'G-01', state: 'Gujarat', target: '2027-01-15' },
+      { goal: 'G-01', state: 'Karnataka', target: '2027-01-15' },
+      { goal: 'G-01', state: 'Maharashtra', target: '2027-01-15' },
+      { goal: 'G-01', state: 'Telangana', target: '2027-01-15' }
+    ].concat(states10.map(function (s) { return { goal: 'G-02', state: s, target: '2027-01-10' }; }), [{ goal: 'G-02', state: HO, target: '2027-02-15' }],
+      states3.map(function (s) { return { goal: 'G-03', state: s, target: ['', '2027-02-28', '2027-04-15', '2027-05-31'][wave[s]] }; }), [{ goal: 'G-03', state: HO, target: '2027-01-31' }],
+      [{ goal: 'G-04', state: 'Madhya Pradesh', target: '2027-06-15' }, { goal: 'G-04', state: HO, target: '2027-01-31' }],
+      mons.map(function (r) { return { goal: 'G-05', state: r[0], target: r[2] }; }),
+      [{ goal: 'G-06', state: HO, target: '2027-07-31' }]),
     milestones: [
-      M('M-001', 'G-01', 'Vendor chosen and approved', '2027-02-05'),
-      M('M-002', 'G-01', 'System ready', '2027-03-13'),
-      M('M-003', 'G-01', 'Live on the new system', '2027-04-01'),
-      M('M-004', 'G-02', 'Equipment ordered', '2027-03-20'),
-      M('M-005', 'G-02', 'Site and team ready', '2027-06-05'),
-      M('M-006', 'G-02', 'First shift running', '2027-06-15'),
-      M('M-007', 'G-03', 'Survey done', '2027-04-15'),
-      M('M-008', 'G-03', 'Repairs done', '2027-05-31'),
-      M('M-009', 'G-03', 'Ready for the monsoon', '2027-06-25'),
-      M('M-010', 'G-04', 'Quality documents ready', '2027-04-05'),
-      M('M-011', 'G-04', 'Internal audit closed', '2027-06-09'),
-      M('M-012', 'G-04', 'Certified', '2027-07-20'),
-      M('M-013', 'G-05', 'Licence renewed', '2027-02-28'),
-      M('M-014', 'G-06', 'Due diligence done', '2027-06-30'),
-      M('M-015', 'G-06', 'Deal signed', '2027-09-30')
+      M('M-001', 'G-01', 'Machines moved to the yards', '2027-01-08'),
+      M('M-003', 'G-01', 'Yard teams merged', '2027-01-15'),
+      M('M-010', 'G-02', 'State budgets in', '2027-01-10', states10),
+      M('M-011', 'G-02', 'Company budget approved', '2027-02-15', [HO]),
+      M('M-020', 'G-03', 'App ready at Head office', '2027-01-31', [HO]),
+      M('M-021', 'G-03', 'Wave 1 live: Haryana, Punjab, UP', '2027-02-28', ['Haryana', 'Punjab', 'Uttar Pradesh']),
+      M('M-022', 'G-03', 'Wave 2 live: Rajasthan, Gujarat, MP', '2027-04-15', ['Rajasthan', 'Gujarat', 'Madhya Pradesh']),
+      M('M-023', 'G-03', 'Wave 3 live: Maharashtra', '2027-05-31', ['Maharashtra']),
+      M('M-030', 'G-04', 'Site lease signed', '2027-01-31'),
+      M('M-031', 'G-04', 'Equipment ordered', '2027-03-20', ['Madhya Pradesh']),
+      M('M-032', 'G-04', 'First shift running', '2027-06-15', ['Madhya Pradesh']),
+      M('M-040', 'G-05', 'Surveys done', '2027-01-30'),
+      M('M-041', 'G-05', 'Repairs done', '2027-05-30'),
+      M('M-042', 'G-05', 'Ready for the monsoon', '2027-06-20'),
+      M('M-050', 'G-06', 'Quality documents ready', '2027-03-15'),
+      M('M-051', 'G-06', 'Internal audit closed', '2027-05-20'),
+      M('M-052', 'G-06', 'Certified', '2027-07-20')
     ],
-    tasks: [
-      // G-01 Payroll
-      T('T-0011', 'G-01', 'M-001', 'Choose HR system vendor', 'Kiran D.', [], '2027-01-04', '2027-01-15', 'Done', { doneOn: '2027-01-14' }),
-      T('T-0012', 'G-01', 'M-001', 'Finance approval for licences', 'Priya S.', ['T-0011'], '2027-01-16', '2027-01-29', 'Approved', x(AP, { doneOn: '2027-01-29' })),
-      T('T-0013', 'G-01', 'M-001', 'Business Head approval', 'Arjun M.', ['T-0012'], '2027-01-30', '2027-02-05', 'Approved', x(AP, { doneOn: '2027-02-05' })),
-      T('T-0014', 'G-01', 'M-002', 'Set up system and pay rules', 'Kiran D.', ['T-0013'], '2027-02-06', '2027-02-26', 'Done', { doneOn: '2027-02-26' }),
-      T('T-0015', 'G-01', 'M-002', 'Export employee master data', 'Anita M.', [], '2027-02-08', '2027-02-19', 'Done', { doneOn: '2027-02-18' }),
-      T('T-0016', 'G-01', 'M-002', 'Train HR team on the new system', 'Anita M.', ['T-0014'], '2027-02-27', '2027-03-05', 'Done', { doneOn: '2027-03-05' }),
-      T('T-0017', 'G-01', 'M-002', 'Data migration test', 'Kiran D.', ['T-0014', 'T-0015'], '2027-02-27', '2027-03-13', 'Delayed',
-        { revisedDue: '2027-03-31', statusSince: '2027-03-12', delayReason: 'Leave balances do not match for 40 employees', supportingTeams: ['HR'] }),
-      T('T-0018', 'G-01', 'M-003', 'Parallel payroll run and go-live', 'Anita M.', ['T-0017', 'T-0016'], '2027-03-20', '2027-04-01', 'Not started',
-        { revisedDue: '2027-04-10', remarks: 'Moved because the migration test slipped' }),
-      // G-02 Madhya Pradesh
-      T('T-0001', 'G-02', 'M-004', 'Identify machines needed', 'Sunil P.', [], '2027-01-15', '2027-01-31', 'Done', { doneOn: '2027-01-30' }),
-      T('T-0002', 'G-02', 'M-004', 'Identify parts required', 'Ravi K.', ['T-0001'], '2027-02-01', '2027-02-15', 'Done', { doneOn: '2027-02-15' }),
-      T('T-0003', 'G-02', 'M-004', 'Get vendor quotes', 'Ravi K.', ['T-0002'], '2027-02-16', '2027-02-28', 'Done', { doneOn: '2027-02-27' }),
-      T('T-0004', 'G-02', 'M-004', 'Business Head approval for parts budget', 'Arjun M.', ['T-0003'], '2027-03-01', '2027-03-15', 'Waiting', x(AP, { statusSince: '2027-03-10', supportingTeams: ['Finance'] })),
-      T('T-0005', 'G-02', 'M-004', 'Place parts order', 'Ravi K.', ['T-0004'], '2027-03-16', '2027-03-20', 'Not started'),
-      T('T-0006', 'G-02', 'M-005', 'Parts delivered', 'Ravi K.', ['T-0005'], '2027-03-21', '2027-05-15', 'Not started', { supportingTeams: ['Operations'] }),
-      T('T-0007', 'G-02', 'M-005', 'Install and test machines', 'Ravi K.', ['T-0006'], '2027-05-16', '2027-06-05', 'Not started'),
-      T('T-0008', 'G-02', 'M-005', 'Hire and train site team', 'Anita M.', [], '2027-03-01', '2027-05-31', 'In progress'),
-      T('T-0009', 'G-02', 'M-005', 'Factory licence', 'Meera J.', [], '2027-02-15', '2027-04-30', 'Blocked', { statusSince: '2027-03-13', delayReason: "Waiting for the state inspector's site visit",
-        blockerType: 'External party', clearBy: 'State factory inspector', clearDate: '2027-03-17' }),
-      T('T-0010', 'G-02', 'M-006', 'First shift goes live', 'Sunil P.', ['T-0007', 'T-0008', 'T-0009'], '2027-06-06', '2027-06-15', 'Not started'),
-      // G-03 Monsoon readiness
-      T('T-0021', 'G-03', 'M-007', 'Agree pre-monsoon checklist', 'Ravi K.', [], '2027-03-01', '2027-03-12', 'Done', { doneOn: '2027-03-11' }),
-      T('T-0022', 'G-03', 'M-007', 'Roof and drainage survey', 'Ravi K.', ['T-0021'], '2027-03-15', '2027-04-15', 'In progress'),
-      T('T-0023', 'G-03', 'M-008', 'Budget approval for repairs', 'Priya S.', ['T-0022'], '2027-04-16', '2027-05-11', 'Not started', AP),
-      T('T-0024', 'G-03', 'M-008', 'Roof and drain repairs', 'Ravi K.', ['T-0023'], '2027-05-12', '2027-05-31', 'Not started'),
-      T('T-0025', 'G-03', 'M-009', 'Backup power and pump check', 'Sunil P.', ['T-0021'], '2027-05-20', '2027-06-15', 'Not started'),
-      T('T-0026', 'G-03', 'M-009', 'Final monsoon readiness check', 'Ravi K.', ['T-0024', 'T-0025'], '2027-06-16', '2027-06-25', 'Not started'),
-      // repeated in each state: one linked copy per plant
-      T('T-0027', 'G-03', 'M-008', 'Clear the plant storm drains', 'Vikram S.', ['T-0022'], '2027-04-20', '2027-05-20', 'Not started', { states: ['Madhya Pradesh'], group: 'R-001' }),
-      T('T-0028', 'G-03', 'M-008', 'Clear the plant storm drains', 'Farhan A.', ['T-0022'], '2027-04-20', '2027-05-10', 'Not started', { states: ['Rajasthan'], group: 'R-001' }),
-      T('T-0029', 'G-03', 'M-008', 'Clear the plant storm drains', 'Jignesh P.', [], '2027-03-01', '2027-03-15', 'Done', { states: ['Gujarat'], group: 'R-001', doneOn: '2027-03-12' }),
-      // G-04 ISO 9001
-      T('T-0031', 'G-04', 'M-010', 'Appoint ISO consultant', 'Meera J.', [], '2027-02-15', '2027-03-01', 'Done', { doneOn: '2027-02-26' }),
-      T('T-0032', 'G-04', 'M-010', 'Gap assessment', 'Meera J.', ['T-0031'], '2027-03-02', '2027-03-15', 'Done', { doneOn: '2027-03-15' }),
-      T('T-0033', 'G-04', 'M-010', 'Write quality manual and procedures', 'Meera J.', ['T-0032'], '2027-03-16', '2027-04-05', 'In progress', { supportingTeams: ['Operations', 'Maintenance'] }),
-      T('T-0034', 'G-04', 'M-011', 'Internal audit', 'Meera J.', ['T-0033'], '2027-04-06', '2027-04-30', 'Not started'),
-      T('T-0035', 'G-04', 'M-011', 'Fix audit findings', 'Sunil P.', ['T-0034'], '2027-05-01', '2027-05-21', 'Not started'),
-      T('T-0036', 'G-04', 'M-011', 'Management review sign-off', 'Arjun M.', ['T-0035'], '2027-05-22', '2027-06-09', 'Not started', AP),
-      T('T-0037', 'G-04', 'M-012', 'Book the certification body', 'Priya S.', ['T-0032'], '2027-05-01', '2027-05-15', 'Not started'),
-      T('T-0038', 'G-04', 'M-012', 'Stage 1 audit', 'Meera J.', ['T-0036', 'T-0037'], '2027-07-01', '2027-07-14', 'Not started'),
-      T('T-0039', 'G-04', 'M-012', 'Stage 2 audit and certificate', 'Meera J.', ['T-0038'], '2027-07-15', '2027-07-20', 'Not started'),
-      // G-05 (achieved)
-      T('T-0041', 'G-05', 'M-013', 'Fire safety inspection', 'Ravi K.', [], '2027-01-10', '2027-02-10', 'Done', { doneOn: '2027-02-08' }),
-      T('T-0042', 'G-05', 'M-013', 'Submit renewal and pay fee', 'Meera J.', ['T-0041'], '2027-02-11', '2027-02-28', 'Done', { doneOn: '2027-02-24' }),
-      // G-06 (confidential): an approval chain waiting on the valuation
-      T('T-0051', 'G-06', 'M-014', 'Shortlist plants for sale', 'Sunil P.', [], '2027-02-15', '2027-03-05', 'Done', { doneOn: '2027-03-04' }),
-      T('T-0052', 'G-06', 'M-014', 'Valuation and due diligence', 'Priya S.', ['T-0051'], '2027-03-06', '2027-05-31', 'In progress'),
-      T('T-0053', 'G-06', 'M-014', 'Head office approval: Plant acquisition', 'Rohit V.', ['T-0052'], '2027-06-01', '2027-06-10', 'Not started', AP),
-      T('T-0054', 'G-06', 'M-014', 'Business Head approval: Plant acquisition', 'Arjun M.', ['T-0053'], '2027-06-11', '2027-06-20', 'Not started', AP),
-      T('T-0055', 'G-06', 'M-014', 'Finance approval: Plant acquisition', 'Priya S.', ['T-0054'], '2027-06-21', '2027-06-30', 'Not started', AP),
-      T('T-0056', 'G-06', 'M-015', 'Sign the purchase agreement', 'Arjun M.', ['T-0055'], '2027-07-01', '2027-09-15', 'Not started')
-    ],
+    tasks: tasks,
     updates: [
-      U('U-00001', '2027-03-10 11:20', 'Ravi K.', 'G-02', 'T-0004', 'Set "Business Head approval for parts budget" to Waiting. Quotes from three vendors attached in the shared drive.'),
-      U('U-00002', '2027-03-12 16:05', 'Kiran D.', 'G-01', 'T-0017', 'Set "Data migration test" to Delayed, new date 31 Mar 2027. Reason: Leave balances do not match for 40 employees'),
-      U('U-00003', '2027-03-13 10:40', 'Meera J.', 'G-02', 'T-0009', "Set \"Factory licence\" to Blocked. Waiting for the state inspector's site visit"),
-      U('U-00004', '2027-03-15 18:10', 'Meera J.', 'G-04', 'T-0032', 'Set "Gap assessment" to Done'),
-      U('U-00005', '2027-03-17 09:30', 'Dinesh Y.', 'G-02', 'T-0009', 'Asked the Collector\'s office for an inspection date. Follow up on Monday.'),
-      U('U-00006', '2027-03-18 15:45', 'Anita M.', 'G-02', 'T-0008', '12 of 30 operators hired. Training starts 5 April.'),
-      U('U-00007', '2027-03-18 17:20', 'Arjun M.', 'G-06', 'T-0052', 'Seller shared three years of accounts. Valuation team starts Monday.')
+      U('U-00070', '2026-12-15 11:54', 'Dinesh Y.', 'G-01', 'T-0006', 'Set "Business Head approval: Machine move cost" to Waiting'),
+      U('U-00066', '2026-12-15 11:48', 'Dinesh Y.', 'G-01', 'T-0005', 'Changed the planned due date of "Move idle machines to the shared yard" to 31 Dec 2026'),
+      U('U-00067', '2026-12-15 11:49', 'Dinesh Y.', 'G-01', '', 'Removed the milestone "Consolidation of machines in select parking spaces". Its tasks were kept.'),
+      U('U-10001', '2026-12-13 10:40', 'Alok S.', 'G-02', 'T-0111', 'Set "Submit the state budget" to Blocked. Plant-wise cost data not received from Finance'),
+      U('U-10002', '2026-12-14 17:05', 'Jignesh P.', 'G-02', 'T-0103', 'Set "Submit the state budget" to Done'),
+      U('U-10003', '2026-12-16 12:30', 'Farhan A.', 'G-02', 'T-0109', 'Set "Submit the state budget" to Done'),
+      U('U-10004', '2026-12-16 18:10', 'Kiran D.', 'G-03', 'T-0202', 'Licence quote revised. Waiting on Arjun to sign off before the vendor holds the price.'),
+      U('U-10005', '2026-12-17 09:15', 'Meera J.', 'G-04', 'T-0302', 'Lease draft back from legal with two comments. Landlord replying this week.')
     ]
   };
 })();
-// Sample file links (made-up addresses) on one goal, one milestone and two tasks
-(function (d) {
-  var set = function (rows, id, url) { rows.forEach(function (r) { if (r.id === id) r.link = url; }); };
-  set(d.goals, 'G-02', 'https://docs.google.com/spreadsheets/d/sample-mp-operations-plan/edit');
-  set(d.milestones, 'M-004', 'https://company.sharepoint.com/:x:/s/ops/sample-equipment-orders.xlsx');
-  set(d.tasks, 'T-0008', 'https://docs.google.com/spreadsheets/d/sample-mp-hiring-tracker/edit');
-  set(d.tasks, 'T-0009', 'https://drive.google.com/file/d/sample-inspection-letter/view');
-})(SAMPLE_DATA);
 if (typeof module !== 'undefined') module.exports = { SAMPLE_DATA: SAMPLE_DATA, SAMPLE_TODAY: SAMPLE_TODAY };

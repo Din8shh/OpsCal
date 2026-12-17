@@ -113,7 +113,17 @@ var GoalLogic = (function () {
       o.milestonesTotal = gm.length; o.milestonesDone = gm.filter(function (m) { return m.done; }).length;
       o.target = target || '';
       o.daysLeft = target ? diff(target, today) : null;
-      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) { return m.forecast; });
+      // a milestone counts with the dates of the tasks in this list (one state's share of it), or its own date when it has no tasks yet
+      var whole = gt.length === tasks.filter(function (t) { return t.goal === (gt[0] && gt[0].goal); }).length;
+      var msLate = {};
+      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) {
+        if (whole) { msLate[m.id] = m.late; return m.forecast; }
+        var mine = gt.filter(function (t) { return t.milestone === m.id; }), op = mine.filter(function (t) { return !t.done; });
+        if (!mine.length) { msLate[m.id] = m.total ? false : m.late; return m.total ? '' : m.forecast; }
+        var f = op.length ? maxDate(op.map(deadline)) : '';
+        msLate[m.id] = !!f && !!m.due && (f > m.due || diff(today, m.due) > 0);
+        return f;
+      }).filter(Boolean);
       o.plannedFinish = (open.length || openMs.length) ? maxDate(open.map(deadline).concat(openMs)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
       o.daysToSpare = (target && o.plannedFinish) ? diff(target, o.plannedFinish) : null;
       // Holding things up: the open task in the worst trouble. Blocked and sent back count most.
@@ -127,7 +137,7 @@ var GoalLogic = (function () {
       }).filter(function (x) { return x.hit; }).sort(function (a, b) { return b.score - a.score; });
       var hold = ranked.length ? ranked[0].t : null;
       o.holdupId = hold ? hold.id : ''; o.holdup = hold ? hold.title : ''; o.holdupWhy = hold ? hold.lateText : ''; o.holdupWaiting = hold ? hold.unblocks : 0;
-      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back'; }) || gm.some(function (m) { return m.late; });
+      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back'; }) || gm.some(function (m) { return msLate[m.id]; });
       if (!active) o.health = '';
       else if (o.daysToSpare !== null && o.daysToSpare < 0) o.health = 'Off track';
       else if (target && diff(today, target) > 0 && (open.length || openMs.length || !gt.length)) o.health = 'Off track';
@@ -139,6 +149,24 @@ var GoalLogic = (function () {
       var nm = gm.filter(function (m) { return !m.done; }).sort(function (a, b) { return (a.due || '9') < (b.due || '9') ? -1 : 1; })[0];
       o.nextMilestoneId = nm ? nm.id : '';
       return o;
+    }
+
+    function inTrouble(t) { return !t.done && (t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back'); }
+    function troubleScore(t) { return t ? Math.max(t.overdueBy, t.delayedBy) + (t.status === 'Blocked' || t.status === 'Sent back' ? 1000 : 0) : -1; }
+    // the worst piece of trouble, outside state s, that the open work in s waits on (directly or further back)
+    function upstreamTrouble(list, s) {
+      var seen = {}, found = null;
+      list.forEach(function (t) {
+        if (t.done) return;
+        var stack = t.dependsOn.slice();
+        while (stack.length) {
+          var id = stack.pop(); if (seen[id]) continue; seen[id] = 1;
+          var d = byId[id]; if (!d || d.done) continue;
+          if (d.statesEff.indexOf(s) < 0 && inTrouble(d) && troubleScore(d) > troubleScore(found)) found = d;
+          stack = stack.concat(d.dependsOn);
+        }
+      });
+      return found;
     }
 
     // ---- goals
@@ -181,10 +209,32 @@ var GoalLogic = (function () {
       // each state against its own date; the goal is as bad as its worst state
       c.byState = {};
       c.states.forEach(function (s) {
-        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active);
-        o.state = s; c.byState[s] = o;
+        var st = gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; });
+        var o = stats(st, gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active);
+        o.state = s;
+        // Work done elsewhere (Head office, or once for other states) that this state's work waits on:
+        // when it is late, blocked or sent back, this state is at risk too, and that work is what holds it up
+        var up = active ? upstreamTrouble(st, s) : null;
+        o.upstreamId = up ? up.id : '';
+        if (up) {
+          if (o.health === 'On track') o.health = 'At risk';
+          if (!o.holdupId || troubleScore(up) > troubleScore(byId[o.holdupId])) { o.holdupId = up.id; o.holdup = up.title; o.holdupWhy = up.lateText; o.holdupWaiting = up.unblocks; }
+        }
+        c.byState[s] = o;
         if (active && HEALTH_RANK[o.health] < HEALTH_RANK[c.health]) c.health = o.health;
       });
+      // Common work: Head office work, and work done once for several states. Shown as its own column.
+      var multi = c.states.length > 1;
+      var ct = c.states.length ? gt.filter(function (t) { return t.statesEff.indexOf('Head office') >= 0 || (multi && t.statesEff.length > 1); }) : gt;
+      var cm = c.states.length ? gm.filter(function (m) { return m.statesEff.indexOf('Head office') >= 0; }) : gm;
+      c.common = ct.length ? stats(ct, cm, c.stateTargets['Head office'] || c.target, active) : null;
+      var cup = c.common && active && c.states.length ? upstreamTrouble(ct, 'Head office') : null;
+      if (cup) {
+        if (c.common.health === 'On track') c.common.health = 'At risk';
+        if (!c.common.holdupId) { c.common.holdupId = cup.id; c.common.holdup = cup.title; c.common.holdupWhy = cup.lateText; c.common.holdupWaiting = cup.unblocks; }
+        c.common.upstreamId = cup.id;
+      }
+      if (c.common) { c.common.state = 'Common'; c.common.serves = ct.some(function (t) { return t.dependents.some(function (id) { return byId[id] && ct.indexOf(byId[id]) < 0; }); }) || multi; }
       if (!active) c.health = g.state;
       return c;
     });

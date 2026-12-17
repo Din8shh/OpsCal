@@ -1,6 +1,6 @@
 const assert = require('node:assert');
 const L = require('../site/logic.js');
-const { SAMPLE_DATA, SAMPLE_TODAY } = require('../site/sample-data.js');
+const { SAMPLE_DATA, SAMPLE_TODAY } = require('./fixtures/sample-2027.js');
 const r = L.compute(SAMPLE_DATA, SAMPLE_TODAY);
 const g = Object.fromEntries(r.goals.map(x => [x.id, x]));
 const t = Object.fromEntries(r.tasks.map(x => [x.id, x]));
@@ -56,4 +56,22 @@ assert.strictEqual(g['G-06'].confidential, true); assert.strictEqual(g['G-01'].c
 // blocker past its clear date, escalated to the Business Head after 3 days
 assert.strictEqual(t['T-0009'].clearOverdueBy, 2); assert.strictEqual(t['T-0009'].escalatedTo, 'Arjun M.'); assert.strictEqual(t['T-0009'].escalationLevel, 2);
 assert.match(t['T-0009'].attention.why, /Should have cleared 2 days ago, escalated to Arjun M\./);
+
+// many goals across states (site/sample-data.js, 17 Dec 2026)
+{
+  const S2 = require('../site/sample-data.js'), r2 = L.compute(S2.SAMPLE_DATA, S2.SAMPLE_TODAY), g2 = Object.fromEntries(r2.goals.map(x => [x.id, x]));
+  // Head office work that is late holds every state that waits on it: those states are at risk, held up by it
+  ['Haryana', 'Punjab', 'Uttar Pradesh', 'Rajasthan', 'Gujarat', 'Madhya Pradesh', 'Maharashtra'].forEach(s => {
+    assert.strictEqual(g2['G-03'].byState[s].health, 'At risk', s); assert.strictEqual(g2['G-03'].byState[s].upstreamId, 'T-0202', s);
+  });
+  assert.strictEqual(g2['G-03'].common.health, 'At risk'); assert.strictEqual(g2['G-03'].common.holdupId, 'T-0202');
+  // ...and the other way: Head office work waiting on a blocked state is at risk too, while untouched states stay on track
+  assert.strictEqual(g2['G-02'].common.health, 'At risk'); assert.strictEqual(g2['G-02'].common.upstreamId, 'T-0111');
+  assert.strictEqual(g2['G-02'].byState['Gujarat'].health, 'On track'); assert.strictEqual(g2['G-02'].byState['Uttar Pradesh'].health, 'At risk');
+  // a milestone shared by every state counts with each state's own tasks, so a later state does not make an earlier one late
+  ['Karnataka', 'Maharashtra', 'Gujarat', 'Madhya Pradesh', 'Rajasthan'].forEach(s => assert.strictEqual(g2['G-05'].byState[s].health, 'On track', s));
+  // the first goal: Andhra Pradesh is off track (its date is before the shared "Yard teams merged" milestone), the other states are on track
+  assert.strictEqual(g2['G-01'].byState['Andhra Pradesh'].health, 'Off track'); assert.strictEqual(g2['G-01'].byState['Gujarat'].health, 'On track');
+  assert.strictEqual(g2['G-01'].common, null);
+}
 console.log('logic: all checks pass');
