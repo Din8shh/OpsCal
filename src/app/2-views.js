@@ -104,8 +104,8 @@ function parse() {
   if (h.indexOf('goal-') === 0 && h.length > 5) return { name: 'goal', id: h.slice(5) };
   if (h.indexOf('goal/') === 0) return { name: 'goal', id: h.split('/')[1] }; // links from the earlier design
   if (h === 'tasks') h = 'work';
-  if (['work', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
-  // the horizon is the Today page now; old links to it land there
+  if (h === 'horizon') h = 'calendar';
+  if (['work', 'calendar', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
   return { name: 'today' };
 }
 function dock() {
@@ -152,12 +152,11 @@ function render(intro) {
   S.route = parse();
   const app = $('#app');
   app.classList.remove('intro');
-  const v = { today: viewToday, goal: viewGoal, work: viewWork, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
+  const v = { today: viewToday, goal: viewGoal, work: viewWork, calendar: viewHorizon, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
   keepInputs(app, () => {
     try { app.innerHTML = v(); }
     catch (e) { console.error(e); app.innerHTML = '<div class="card empty"><h3>Something went wrong on this page</h3><p>' + esc(e.message) + '</p><div class="acts"><a class="btn" href="#today">Go to Today</a></div></div>'; }
   });
-  if (S.route.name === 'today' && S.home === 'tl') hzLayout();
   if (intro && !reduced) { void app.offsetWidth; app.classList.add('intro'); }
   document.body.classList.remove('gated');
   dock(); syncPill(); footer(); phoneChrome();
@@ -338,7 +337,7 @@ function chapter(m, i, list) {
   return '<section class="card chap' + (isDone ? ' done' : '') + '" id="ms-' + esc(m.id) + '"><div class="ch"><span class="no">' + (isDone ? icon('check', 14, ' stroke-width="2.6"') : i + 1) + '</span><div><h3>' + esc(m.title) + '</h3>' + (m.due ? '<div class="by">' + (isDone ? 'Reached' : 'by ' + fmt(m.due) + ' · ' + dueWords(L.diff(m.due, S.today))) + (mm && mm.link ? ' · ' + fileLink(mm.link, 'File') : '') + '</div>' : '') + (mm && mm.late && !isDone ? '<div class="by tone-warn" style="color:var(--tone-ink)">' + icon('alert', 13) + ' Running late: ' + esc(msLateWhy(mm, true)) + '</div>' : '') + '</div>' +
     (m.id ? '<button class="icob" type="button" data-act="editms" data-ms="' + esc(m.id) + '" aria-label="Edit milestone ' + esc(m.title) + '" title="Edit milestone">' + icon('edit', 15) + '</button>' : '') +
     '<span class="pips" role="img" aria-label="' + done + ' of ' + live.length + ' done">' + live.map(t => '<i class="pip' + (t.done ? ' on' : t.lateText ? ' late' : '') + '"></i>').join('') + '</span>' +
-    (m.id ? '<button class="addb" type="button" data-act="msbefore" data-ms="' + esc(m.id) + '" title="Add a milestone that has to land before this one">Add a step before</button>' : '') + '</div>' + rows.join('') +
+    (m.id ? '<button class="addb" type="button" data-act="msbefore" data-ms="' + esc(m.id) + '" title="Add a milestone that has to land before this one">Add a milestone before</button>' : '') + '</div>' + rows.join('') +
     '<div class="addrow"><button type="button" data-act="addtask" data-goal="' + esc(m.goal) + '" data-ms="' + esc(m.id) + '">' + icon('plus', 15) + 'Task</button><button type="button" data-act="addtask" data-type="Approval" data-goal="' + esc(m.goal) + '" data-ms="' + esc(m.id) + '">' + icon('check', 15) + 'Approval</button><button type="button" data-act="addchain" data-goal="' + esc(m.goal) + '" data-ms="' + esc(m.id) + '">' + icon('approve', 15) + 'Approval chain</button></div></section>';
 }
 function sub(t) {
@@ -350,6 +349,14 @@ function sub(t) {
   if (t.waitingOn.length) return '<div class="sub">After ' + esc(t.waitingOn.map(id => M.t[id] ? M.t[id].title : 'a confidential task').join(', ')) + '</div>';
   return '';
 }
+// Steps on a task row: a dot per step and the next one to do
+const stepDots = (t, cls) => '<span class="sdots' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + (t.steps.length > 12 ? '<b style="width:' + Math.round(100 * t.stepsDone / t.steps.length) + '%"></b>' : t.steps.map(s => '<i' + (s.done ? ' class="on"' : '') + '></i>').join('')) + '</span>';
+const nextStep = t => (t.steps || []).find(s => !s.done);
+function stepLine(t) {
+  if (t.done || t.cancelled || !(t.steps || []).length) return '';
+  const n = nextStep(t);
+  return '<div class="sub sl">' + stepDots(t) + '<span>' + t.stepsDone + ' of ' + plural(t.steps.length, 'step') + (n ? ' · next: ' + esc(n.title) : ' done') + '</span></div>';
+}
 function checkBtn(t) {
   if (t.cancelled) return '<button class="check" type="button" data-open="' + esc(t.id) + '" aria-label="Cancelled: ' + esc(t.title) + '" style="border-style:dotted">' + icon('x', 12) + '</button>';
   const on = t.done, cls = 'check' + (on ? ' on' : '') + (t.type === 'Approval' ? ' appr' : '') + (t.status === 'Blocked' ? ' blocked' : '');
@@ -360,7 +367,7 @@ function checkBtn(t) {
 const mline = t => '<div class="mline">' + esc([t.owner || 'No owner', t.done || t.cancelled || !t.currentDeadline ? '' : 'due ' + fmt(t.currentDeadline)].filter(Boolean).join(' · ')) + '</div>';
 function row(t, showGoal) {
   const g = M.g[t.goal], gg = g && (g.states || []).length > 1 && t.states.length ? t.states.map(stateTag).join('') : '';
-  return '<div class="row' + (t.done ? ' isdone' : '') + '" data-row="' + esc(t.id) + '">' + checkBtn(t) + '<div><button class="tt" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button>' + gg + sub(t) +
+  return '<div class="row' + (t.done ? ' isdone' : '') + '" data-row="' + esc(t.id) + '">' + checkBtn(t) + '<div><button class="tt" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button>' + gg + sub(t) + stepLine(t) +
     (showGoal && g ? '<div class="gtag">' + ring(g, 16, { center: false, now: false }) + esc(g.title) + '</div>' : '') + (phone() ? mline(t) : '') + '</div>' + who(t.owner, 24) +
     '<span class="due num">' + esc(fmt(t.currentDeadline)) + '</span><button class="st tone-' + stTone(t.status) + '" type="button" data-menu="' + esc(t.id) + '" aria-label="Status: ' + esc(t.status) + '. Change status">' + esc(t.status) + '</button></div>';
 }

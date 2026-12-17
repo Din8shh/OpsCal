@@ -60,6 +60,12 @@ assert.strictEqual(gRow[gHead.indexOf('Holding things up')], 'Get vendor quotes 
 const tHead = sheets.Tasks.data[0], tRow = sheets.Tasks.data.find(x => x[0] === appr);
 assert.strictEqual(tRow[tHead.indexOf('Needs attention')], '4 days late');
 assert.strictEqual(tRow[tHead.indexOf('Type')], 'Approval');
+// steps: kept in the Steps column, one line each, and ticked one at a time
+r = post('updateTask', { id: order, steps: 'Get the PO number\nSend the order' }); assert.ok(r.ok, r.error);
+assert.strictEqual(sheets.Tasks.data.find(x => x[0] === order)[tHead.indexOf('Steps')], '[ ] Get the PO number\n[ ] Send the order');
+r = post('tickStep', { id: order, index: 1, done: true, title: 'Send the order' }); assert.ok(r.ok, r.error);
+assert.strictEqual(r.data.tasks.find(t => t.id === order).steps, '[ ] Get the PO number\n[x ' + TODAY + '] Send the order');
+assert.strictEqual(L.compute(r.data, r.data.today).tasks.find(t => t.id === order).stepsDone, 1);
 assert.strictEqual(sheets.Milestones.data[1][sheets.Milestones.data[0].indexOf('Health')], 'At risk');
 // approve: counts as done, records date
 r = post('updateStatus', { id: appr, status: 'Approved' }); assert.ok(r.ok, r.error); assert.ok(post('updateStatus', { id: quotes, status: 'Done' }).ok); r = post('updateStatus', { id: quotes, status: 'Not started' }); assert.ok(r.ok, r.error);

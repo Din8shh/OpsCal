@@ -21,6 +21,18 @@ var GoalLogic = (function () {
   function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
   function list(v) { return (Array.isArray(v) ? v : String(v || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean); }
 
+  // Steps: a checklist inside a task, kept in one cell, one line per step.
+  // "[x] 2026-12-15 Get three quotes" is done (on that day), "[ ] Raise the PO" is not. A plain line is a step not done yet.
+  function parseSteps(v) {
+    if (Array.isArray(v)) return v.map(function (s) { return typeof s === 'string' ? parseSteps(s)[0] : { title: String(s && s.title || '').trim(), done: !!(s && s.done), on: s && s.done && /^\d{4}-\d{2}-\d{2}$/.test(s.on || '') ? s.on : '' }; }).filter(function (s) { return s && s.title; });
+    return String(v || '').split(/\r?\n/).map(function (line) {
+      var m = line.match(/^\s*\[\s*([xX\u2713])?\s*(\d{4}-\d{2}-\d{2})?\s*\]\s*(.*)$/);
+      if (m) return { title: m[3].trim(), done: !!m[1], on: m[1] ? (m[2] || '') : '' };
+      return { title: line.replace(/^\s*[-\u2022*]\s*/, '').trim(), done: false, on: '' };
+    }).filter(function (s) { return s.title; });
+  }
+  function formatSteps(v) { return parseSteps(v).map(function (s) { return '[' + (s.done ? 'x' + (s.on ? ' ' + s.on : '') : ' ') + '] ' + s.title; }).join('\n'); }
+
   var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
   var STATE_CODES = { 'Andhra Pradesh': 'AP', 'Haryana': 'HR', 'Uttar Pradesh': 'UP', 'Punjab': 'PB', 'Madhya Pradesh': 'MP', 'Rajasthan': 'RJ', 'Telangana': 'TG', 'Gujarat': 'GJ', 'Maharashtra': 'MH', 'Karnataka': 'KA', 'Head office': 'HO' };
   function stateCode(s) { return STATE_CODES[s] || String(s || '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').toUpperCase().slice(0, 3); }
@@ -48,6 +60,8 @@ var GoalLogic = (function () {
       c.group = c.group || '';
       c.milestone = c.milestone || '';
       c.team = teamOf[c.owner] || c.team || '';
+      c.steps = parseSteps(t.steps);
+      c.stepsDone = c.steps.filter(function (x) { return x.done; }).length;
       byId[c.id] = c; return c;
     });
 
@@ -283,7 +297,7 @@ var GoalLogic = (function () {
     return span > 0 ? Math.max(0, Math.min(100, Math.round(diff(today, g.start) / span * 100))) : 100;
   }
 
-  return { compute: compute, timeUsed: timeUsed, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
+  return { compute: compute, timeUsed: timeUsed, stateCode: stateCode, parseSteps: parseSteps, formatSteps: formatSteps, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
     TASK_STATUSES: TASK_STATUSES, APPROVAL_STATUSES: APPROVAL_STATUSES, GOAL_STATES: GOAL_STATES, PRIORITIES: PRIORITIES };
 })();
 if (typeof module !== 'undefined') module.exports = GoalLogic;

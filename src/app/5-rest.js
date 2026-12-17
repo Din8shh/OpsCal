@@ -119,7 +119,7 @@ function palDraw(q) {
     .map(p => ({ grp: 'People', html: avatar(p.person, 28) + '<span>' + esc(p.person) + '</span><span class="s">' + esc(p.role || p.team) + '</span>', go: () => openSheet('person:' + p.person) })) : [];
   const nConf = S.base.goals.filter(g => L.yes(g.confidential)).length;
   const acts = [['Plan a new goal', 'flag', () => openPlan()], ['Add a task', 'plus', () => taskForm({})], ['Add an approval chain', 'approve', () => chainForm({})], ['Add a milestone', 'ms', () => msForm({})],
-    ['Start the weekly review', 'eye', () => openReview()], ['See who to nudge', 'bell', () => { S.work.seg = 'nudge'; go('work'); }], ['Show the whole plan', 'clock', () => { S.home = 'tl'; sess('gt.home', 'tl'); S.zoom = 'all'; sess('gt.zoom', 'all'); go('today'); }],
+    ['Start the weekly review', 'eye', () => openReview()], ['See who to nudge', 'bell', () => { S.work.seg = 'nudge'; go('work'); }], ['Open Horizon', 'clock', () => go('calendar')],
     ['Add a person', 'HR', () => { S.newTeam = false; openSheet('person:new:'); }], ['Add a team', 'HR', () => openSheet('team:new')]]
     .concat(nConf ? [[S.showConf ? 'Hide confidential goals' : 'Show confidential goals', 'lock', () => setConf(!S.showConf)]] : [])
     .concat(DEMO ? [['Reset the sample data', 'refresh', resetDemo]] : [['Refresh from the Google Sheet', 'refresh', () => refreshNow()]])
@@ -309,19 +309,19 @@ document.addEventListener('click', e => {
   const c = e.target.closest('button, a, [data-pi]');
   if (!c) { closePop(); return; }
   const d = c.dataset;
-  if (!c.closest('#pop') && !d.menu && !d.marks && !d.cell && !d.crunch) closePop();
+  if (!c.closest('#pop') && !d.menu && !d.marks && !d.cell && !d.nudges) closePop();
   if (d.cell) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else { closePop(); peek(c); } return; }
   if (d.pkclose !== undefined) { closePop(true); return; }
   if (d.lens) { setLens(d.lens); return; }
-  if (d.focus !== undefined) { e.preventDefault(); closePop(); if (S.route.name === 'today') setFocus(d.focus); else { S.focus = d.focus; sess('gt.focus', d.focus || null); go('today'); } return; }
+  if (d.focus !== undefined) { e.preventDefault(); closePop(); if (S.route.name === 'today' || S.route.name === 'calendar') setFocus(d.focus); else { S.focus = d.focus; sess('gt.focus', d.focus || null); go('today'); } return; }
   if (d.gostate) { e.preventDefault(); closePop(); const p = d.gostate.split('|'); snapPrev(); if (p[1] && p[1] !== COMMON) S.stateSel[p[0]] = p[1]; else delete S.stateSel[p[0]]; S.lastGoal = p[0]; go('goal-' + p[0]); return; }
-  if (d.hzg) { e.preventDefault(); hzToggle(d.hzg, c); return; }
-  if (d.hzall) { e.preventDefault(); hzKeep(d.hzall, () => { S.hzAll[d.hzall] = !S.hzAll[d.hzall]; }); return; }
-  if (d.zoom) { setZoom(d.zoom); return; }
-  if (d.home) { setHome(d.home); return; }
-  if (d.crunch) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else { closePop(); crunchMenu(c); } return; }
+  if (d.hzs) { e.preventDefault(); hzStage(d.hzs); return; }
+  if (d.hz) { setHz(d.hz); return; }
+  if (d.todayall !== undefined) { S.todayAll = !S.todayAll; render(false); return; }
+  if (d.nudges) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else nudgeMenu(c); return; }
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.palx) { closePalette(); return; }
+  if (d.step !== undefined && d.id) { e.preventDefault(); tickStep(d.id, +d.step, c); return; }
   if (d.set) { e.preventDefault(); closePop(); quickStatus(d.set, d.to, popFrom && document.contains(popFrom) ? popFrom : c); return; }
   if (d.menu) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else statusMenu(c); return; }
   if (d.marks) { e.preventDefault(); if (!$('#pop').hidden && popFrom === c) closePop(); else marksMenu(c); return; }
@@ -403,6 +403,7 @@ document.addEventListener('submit', e => {
     return;
   }
   if (k === 'reason') { submitReason(f); return; }
+  if (k === 'addstep') { addStep(f); return; }
   if (k === 'unblock') {
     const t = M.t[S.sheet]; if (!t) return;
     const note = (f.elements.note.value || '').trim();

@@ -87,37 +87,6 @@ function shortWhy(c) {
   return hold ? cap(hold) : cellWhy(c);
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-function goalLine(g) {
-  const cs = goalCells(g), bad = cs.filter(trouble), states = cs.filter(c => c.state !== COMMON).length;
-  const sh = sharedHold(bad), t = sh && sh.t;
-  if (t) {
-    const n = sh.cells.length, at = (t.statesEff || []).indexOf(HO) >= 0 ? ' at Head office' : '';
-    return '<b>' + esc(g.title) + '</b> is held up' + at + ' in ' + (n === states ? 'all ' + plural(n, 'state') : names(sh.cells)) + ': ' + esc(q(t.title)) + ' is ' + esc(lc(t.lateText || 'running late')) + '.';
-  }
-  const off = bad.filter(c => c.health === 'Off track'), risk = bad.filter(c => c.health === 'At risk');
-  const w = off.concat(risk).filter(c => c.state !== COMMON)[0] || bad[0];
-  const where = [off.length ? 'off track in ' + names(off) : '', risk.length ? 'at risk in ' + names(risk) : ''].filter(Boolean).join(' and ');
-  return '<b>' + esc(g.title) + '</b> is ' + esc(where) + '. ' + esc((bad.length > 1 ? stShort(w.state) + ': ' + lc(shortWhy(w)) : shortWhy(w))) + '.';
-}
-function brief2(goals, focus) {
-  if (!goals.length) return { head: 'No goals in motion yet.', lines: ['Start from the finish line: name the outcome and its date, then plan backwards.'] };
-  if (focus) {
-    const cs = goals.map(g => cellOf(g, focus)).filter(Boolean), bad = cs.filter(trouble);
-    if (!cs.length) return { head: stShort(focus) + ' has no goals in motion.', lines: [] };
-    return { head: stShort(focus) + ': ' + (bad.length ? word(bad.length, true) + ' of ' + plural(cs.length, 'goal') + (bad.length === 1 ? ' needs' : ' need') + ' you.' : 'every goal is on pace.'),
-      lines: bad.map(c => ({ h: '<b>' + esc(c.goal.title) + '</b>: ' + esc(lc(shortWhy(c))) + '.', tn: cellTone(c) })).concat(cs.length - bad.length && bad.length ? [{ h: word(cs.length - bad.length) + ' other' + (cs.length - bad.length === 1 ? ' is' : 's are') + ' on pace here.', tn: 'ok' }] : []) };
-  }
-  const need = goals.filter(g => goalCells(g).some(trouble));
-  if (!need.length) return { head: 'Every goal is on pace, in every state.', lines: [plural(goals.length, 'goal') + ' across ' + plural(boardCols(goals).filter(s => s !== COMMON).length, 'state') + '. Nothing is late, blocked or held up.'] };
-  const places = uniq([].concat.apply([], need.map(g => goalCells(g).filter(trouble).map(c => c.state))));
-  const ns = places.filter(s => s !== COMMON).length, hoToo = places.indexOf(COMMON) >= 0;
-  const rank = g => goalCells(g).some(c => trouble(c) && c.health === 'Off track') ? 0 : 1;
-  const lines = need.slice().sort((a, b) => rank(a) - rank(b)).map(g => ({ h: goalLine(g), tn: worstTone(goalCells(g)) }));
-  const others = goals.length - need.length;
-  if (others) lines.push({ h: word(others) + ' other goal' + (others === 1 ? ' is' : 's are') + ' on pace.', tn: 'ok' });
-  return { head: word(need.length) + ' goal' + (need.length === 1 ? ' needs' : 's need') + ' you, in ' + (ns ? plural(ns, 'state') : '') + (ns && hoToo ? ' and ' : '') + (hoToo ? 'Head office' : '') + '.', lines };
-}
-
 function tally(cs) {
   const n = { bad: 0, warn: 0, ok: 0 }; cs.forEach(c => { const t = cellTone(c); if (n[t] !== undefined) n[t]++; });
   return '<div class="tally"><span class="tone-bad"><i></i><b class="num">' + n.bad + '</b> off track</span><span class="tone-warn"><i></i><b class="num">' + n.warn + '</b> at risk</span><span class="tone-ok"><i></i><b class="num">' + n.ok + '</b> on pace or done</span>' +
@@ -206,26 +175,4 @@ function peek(btn) {
   pop.style.top = (below ? r.bottom + 8 : Math.max(10, r.top - pop.offsetHeight - 8)) + 'px';
   pop.style.left = clamp(r.left + r.width / 2 - pop.offsetWidth / 2, 10, innerWidth - pop.offsetWidth - 10) + 'px';
   const b = pop.querySelector('.pkacts button'); if (b) b.focus({ preventScroll: true });
-}
-
-function viewToday() {
-  const goals = active(), cols = boardCols(goals);
-  if (S.focus && cols.indexOf(S.focus) < 0) S.focus = '';
-  const focus = S.focus, d = S.today, p = P(d), b = brief2(goals, focus);
-  const fgoals = focus ? goals.filter(g => cellOf(g, focus)) : goals;
-  const att = attention().filter(t => inFocus(t, focus));
-  const hero = '<section class="hero"><div class="eyebrow">' + DAYF[dow(d)] + ', ' + p.d + ' ' + MONTH[p.m - 1] + (focus ? ' · ' + esc(stName(focus)) : '') + '</div><h1>' + esc(b.head) + '</h1>' + (b.lines.length ? '<ul class="blist">' + b.lines.map(l => typeof l === 'string' ? '<li class="tone-mute"><i></i><span>' + l + '</span></li>' : '<li class="tone-' + l.tn + '"><i></i><span>' + l.h + '</span></li>').join('') + '</ul>' : '') + '</section>';
-  const cellsAll = [].concat.apply([], fgoals.map(g => focus ? [cellOf(g, focus)] : goalCells(g))).filter(Boolean);
-  const boardH = !goals.length ? '<div class="card empty" style="margin-top:22px"><h3>No goals in motion</h3><p>Plan a goal and every state it covers shows here.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>'
-    : homeBar(cols) + (S.home === 'tl' ? horizon(goals, focus) : focus ? focusList(goals, focus) : tally(cellsAll) + (phone() ? boardPhone(goals, cols) : S.lens === 'state' ? boardByState(goals, cols) : boardByGoal(goals, cols)));
-  const nudgeH = '<section><div class="sec"><h2>Who to nudge' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2><span class="aside">' + plural(att.length, 'item') + ' waiting on someone</span></div>' + chase(att) + '</section>';
-  const ups = D.updates.filter(u => (!u.goal || isActive(u.goal)) && (!focus || (u.goal && fgoals.some(g => g.id === u.goal) && (!M.t[u.item] || inFocus(M.t[u.item], focus)))));
-  const feedH = '<section><div class="sec"><h2>Latest from the team</h2><a class="aside" href="#work">All work</a></div><div class="card feed rise">' + feed(ups.slice(0, 6), true) + '</div></section>';
-  const past = D.goals.filter(g => g.state !== 'Active');
-  const pastH = past.length && !focus ? '<div class="sec"><h2>Achieved, paused or dropped</h2><span class="aside">' + plural(past.length, 'goal') + '</span></div><div class="pastg">' +
-    past.map(g => '<a class="card" href="#goal-' + esc(g.id) + '">' + ring(g, 36, { center: false, now: false }) + '<span style="flex:1"><b style="display:block;color:var(--ink)">' + esc(g.title) + lockTag(g) + '</b><span>' + esc(g.state) + ' · target ' + esc(fmtL(g.target)) + '</span></span></a>').join('') + '</div>' : '';
-  const plan = '<button class="btn" type="button" style="margin-top:14px;border-style:dashed" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button>';
-  const weekH = '<div class="sec"><h2>The next seven days' + (focus ? ' in ' + esc(stShort(focus)) : '') + '</h2></div>';
-  if (phone()) return hero + boardH + nudgeH + weekH + weekPhone(focus) + feedH + pastH;
-  return hero + boardH + (goals.length && !focus ? plan : '') + '<div class="two">' + nudgeH + feedH + '</div>' + weekH + week(focus) + pastH;
 }

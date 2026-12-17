@@ -104,4 +104,20 @@ assert.throws(() => goal(db0(), { target: '2027-13-01' }), /should be a date/);
   assert.strictEqual(T(db, t).doneOn, '2027-02-18'); assert.strictEqual(T(db, t).statusSince, '2027-02-25'); assert.strictEqual(L.compute(db, ctx.today).tasks[0].delayedBy, 0);
   assert.match(db.updates[db.updates.length - 1].text, /Finish date changed to 18 Feb 2027/);
   assert.throws(() => run(db, 'updateStatus', { id: t, status: 'Done', doneOn: '2027-03-05' }), /can't be in the future/); }
+// steps: a checklist inside a task, one line each in the Sheet; ticking the first one starts the task
+{ const db = db0(), g = goal(db), t = task(db, g, { steps: 'Get three quotes\n- Raise the PO\n\n[x 2027-02-20] Book the truck' });
+  assert.strictEqual(T(db, t).steps, '[ ] Get three quotes\n[ ] Raise the PO\n[x 2027-02-20] Book the truck');
+  assert.deepStrictEqual(L.parseSteps(T(db, t).steps).map(x => x.done), [false, false, true]);
+  run(db, 'tickStep', { id: t, index: 0, done: true, title: 'Get three quotes' });
+  assert.strictEqual(T(db, t).status, 'In progress', 'first tick starts the task');
+  assert.match(T(db, t).steps, /^\[x 2027-03-01\] Get three quotes/);
+  assert.match(db.updates[db.updates.length - 1].text, /Ticked the step "Get three quotes".*2 of 3 steps done/);
+  assert.throws(() => run(db, 'tickStep', { id: t, index: 1, done: true, title: 'Something else' }), /steps of this task have changed/);
+  assert.throws(() => run(db, 'tickStep', { id: t, index: 9, done: true }), /steps of this task have changed/);
+  run(db, 'tickStep', { id: t, index: 0, done: false });
+  assert.match(T(db, t).steps, /^\[ \] Get three quotes/);
+  run(db, 'updateTask', { id: t, steps: [{ title: 'Only step', done: true, on: '2027-02-27' }] });
+  assert.strictEqual(T(db, t).steps, '[x 2027-02-27] Only step');
+  const c = L.compute(db, ctx.today).tasks[0]; assert.strictEqual(c.stepsDone, 1); assert.strictEqual(c.steps.length, 1);
+  assert.throws(() => run(db, 'updateTask', { id: t, steps: Array.from({ length: 31 }, (_, i) => 'Step ' + i).join('\n') }), /up to 30 steps/); }
 console.log('actions: all checks pass');

@@ -137,6 +137,7 @@ function taskSheet() {
       '<button class="btn sm" type="button" data-act="unblock" data-id="' + esc(t.id) + '">' + icon('check', 14) + 'Unblock</button></div>';
   } else if (!mode && !t.done && t.delayReason && /^Sent back by /.test(t.delayReason)) b += '<div class="blk" style="margin-top:16px"><b>Sent back for changes</b>' + esc(t.delayReason.replace(/^Sent back by /, '')) + '<div style="margin-top:6px;font-size:13px">Mark it done when it is fixed, and it goes back to the approver.</div></div>';
   else if (!mode && !t.done && t.delayReason && (t.status === 'Sent back' || t.status === 'Delayed')) b += '<div class="blk' + (t.status === 'Delayed' ? ' warn' : '') + '" style="margin-top:16px"><b>' + (t.status === 'Sent back' ? 'Why it was sent back' : 'Why it moved') + '</b>' + esc(t.delayReason) + '</div>';
+  if (!mode) b += stepsBlock(t);
   const copies = t.group ? D.tasks.filter(x => x.group === t.group && x.id !== t.id) : [];
   b += '<dl class="kv"><div><dt>' + (t.type === 'Approval' ? 'Approver' : 'Owner') + '</dt><dd>' + who(t.owner, 22) + '</dd></div><div><dt>Team</dt><dd>' + esc(t.team || '—') + '</dd></div>' +
     '<div><dt>Due</dt><dd>' + esc(fmtL(t.currentDeadline)) + (t.revisedDue ? ' <s class="faint" title="First planned date">' + esc(fmt(t.due)) + '</s>' : '') + '</dd></div>' + (t.done && !t.cancelled ? '<div><dt><label for="doneOnIn">' + (t.type === 'Approval' ? 'Approved on' : 'Finished on') + '</label></dt><dd><input type="date" id="doneOnIn" class="dinp" value="' + esc(t.doneOn || S.today) + '" max="' + esc(S.today) + '" data-id="' + esc(t.id) + '"><span class="faint" style="display:block;font-size:12px;margin-top:3px">' + (t.delayedBy > 0 ? plural(t.delayedBy, 'day') + ' after its ' + (t.revisedDue ? 'first planned' : 'due') + ' date. ' : 'On time. ') + 'Change it if it was finished earlier.</span></dd></div>' : '<div><dt>Starts</dt><dd>' + esc(t.start ? fmtL(t.start) : '—') + '</dd></div>') +
@@ -154,7 +155,34 @@ function taskSheet() {
     (ups.length ? '<div>' + feed(ups, false) + '</div>' : '');
   const canDelete = t.status === 'Not started' || (t.type === 'Approval' && t.status === 'Waiting');
   $('#sheet').innerHTML = '<div class="sh"><span>' + (g ? '<a href="#goal-' + esc(g.id) + '" data-close="sheet">' + esc(g.title) + '</a>' : '') + (m ? ' / ' + esc(m.title) : '') + '</span><button class="x" type="button" data-close="sheet" aria-label="Close">' + icon('x', 18) + '</button></div><div class="sb">' + b + '</div>' +
-    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a step before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
+    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a task before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
+}
+// Steps: the checklist inside a task. One tap ticks a step; the first tick starts the task.
+function stepsBlock(t) {
+  const st = t.steps || [], n = t.stepsDone || 0, all = st.length && n === st.length;
+  const head = '<div class="lbl stl"><span>Steps</span>' + (st.length ? '<span class="stc' + (all ? ' ok' : '') + '">' + n + ' of ' + st.length + ' done</span>' : '') + '</div>';
+  const list = st.map((s, i) => '<button type="button" class="stp' + (s.done ? ' on' : '') + '" data-step="' + i + '" data-id="' + esc(t.id) + '" aria-pressed="' + s.done + '"><i class="bx" aria-hidden="true">' + icon('check', 13, ' stroke-width="3"') + '</i><span class="stt">' + esc(s.title) + '</span>' + (s.done && s.on ? '<small>' + esc(fmt(s.on)) + '</small>' : '') + '</button>').join('');
+  const add = '<form class="stadd" data-form="addstep" data-id="' + esc(t.id) + '"><input id="stepIn" name="step" maxlength="200" autocomplete="off" placeholder="' + (st.length ? 'Add a step' : 'Add the first step, e.g. Get three quotes') + '" aria-label="Add a step"><button class="btn sm" type="submit">Add</button></form>';
+  return head + (st.length ? '<div class="stps">' + list + '</div>' : '') + add;
+}
+function tickStep(id, i, el) {
+  const t = M.t[id], s = t && t.steps && t.steps[i]; if (!s) return;
+  const rect = el && el.getBoundingClientRect && el.getBoundingClientRect(), wasStarted = t.status !== 'Not started';
+  snapPrev();
+  save('tickStep', { id, index: i, done: !s.done, title: s.title }).then(() => {
+    const nt = M.t[id]; if (!nt) return;
+    const back = () => { snapPrev(); save('tickStep', { id, index: i, done: s.done, on: s.on || undefined, title: s.title }).then(() => toast('Undone'), fail); };
+    if (!s.done && rect && rect.width && !reduced) spark(rect.left + 12, rect.top + rect.height / 2);
+    if (!s.done && nt.stepsDone === nt.steps.length && !nt.done) toast('All ' + nt.steps.length + ' steps done. Is "' + nt.title + '" finished?', { more: { label: nt.type === 'Approval' ? 'Mark approved' : 'Mark done', fn: () => quickStatus(id, nt.type === 'Approval' ? 'Approved' : 'Done') }, undo: back });
+    else toast((s.done ? 'Step unticked. ' : 'Step done. ') + nt.stepsDone + ' of ' + nt.steps.length + ' steps done' + (!s.done && !wasStarted && nt.status === 'In progress' ? ', and the task is now in progress.' : '.'), { undo: back });
+  }, e => { S.prev = null; fail(e); });
+}
+function addStep(f) {
+  const t = M.t[f.dataset.id], box = f.elements.step, title = (box.value || '').trim(); if (!t) return;
+  if (!title) { box.focus(); return; }
+  save('updateTask', { id: t.id, steps: (t.steps || []).map(x => ({ title: x.title, done: x.done, on: x.on })).concat([{ title }]) }).then(() => {
+    const b = $('#stepIn'); if (b) { b.value = ''; b.focus(); }
+  }, fail);
 }
 function statusModeForm(t, mode) {
   const copy = {

@@ -26,10 +26,10 @@ var TABLES = {
   Milestones: { cols: ['Milestone ID', 'Goal ID', 'Milestone', 'Due date', 'States', 'File link', 'Last updated', 'Progress', 'Forecast', 'Health'],
            keys: ['id', 'goal', 'title', 'due', 'states', 'link', 'lastUpdated', 'progress', 'forecast', 'health'],
            dates: ['due', 'lastUpdated', 'forecast'], lists: ['states'], auto: ['progress', 'forecast', 'health'] },
-  Tasks: { cols: ['Task ID', 'Goal ID', 'Milestone ID', 'Type', 'Task', 'States', 'Repeat group', 'Owner', 'Team', 'Supporting teams', "Can't start until",
+  Tasks: { cols: ['Task ID', 'Goal ID', 'Milestone ID', 'Type', 'Task', 'Steps', 'States', 'Repeat group', 'Owner', 'Team', 'Supporting teams', "Can't start until",
                   'Start date', 'Due date', 'Revised due date', 'Status', 'Status since', 'Reason', 'Blocker type', 'Must be cleared by', 'Expected to clear',
                   'Remarks', 'File link', 'Done on', 'Last updated', 'Delayed by (days)', 'Needs attention', 'Escalated to'],
-           keys: ['id', 'goal', 'milestone', 'type', 'title', 'states', 'group', 'owner', 'team', 'supportingTeams', 'dependsOn',
+           keys: ['id', 'goal', 'milestone', 'type', 'title', 'steps', 'states', 'group', 'owner', 'team', 'supportingTeams', 'dependsOn',
                   'start', 'due', 'revisedDue', 'status', 'statusSince', 'delayReason', 'blockerType', 'clearBy', 'clearDate',
                   'remarks', 'link', 'doneOn', 'lastUpdated', 'delayedBy', 'attentionText', 'escalatedTo'],
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
@@ -412,6 +412,18 @@ var GoalLogic = (function () {
   function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
   function list(v) { return (Array.isArray(v) ? v : String(v || '').split(',')).map(function (s) { return String(s).trim(); }).filter(Boolean); }
 
+  // Steps: a checklist inside a task, kept in one cell, one line per step.
+  // "[x] 2026-12-15 Get three quotes" is done (on that day), "[ ] Raise the PO" is not. A plain line is a step not done yet.
+  function parseSteps(v) {
+    if (Array.isArray(v)) return v.map(function (s) { return typeof s === 'string' ? parseSteps(s)[0] : { title: String(s && s.title || '').trim(), done: !!(s && s.done), on: s && s.done && /^\d{4}-\d{2}-\d{2}$/.test(s.on || '') ? s.on : '' }; }).filter(function (s) { return s && s.title; });
+    return String(v || '').split(/\r?\n/).map(function (line) {
+      var m = line.match(/^\s*\[\s*([xX\u2713])?\s*(\d{4}-\d{2}-\d{2})?\s*\]\s*(.*)$/);
+      if (m) return { title: m[3].trim(), done: !!m[1], on: m[1] ? (m[2] || '') : '' };
+      return { title: line.replace(/^\s*[-\u2022*]\s*/, '').trim(), done: false, on: '' };
+    }).filter(function (s) { return s.title; });
+  }
+  function formatSteps(v) { return parseSteps(v).map(function (s) { return '[' + (s.done ? 'x' + (s.on ? ' ' + s.on : '') : ' ') + '] ' + s.title; }).join('\n'); }
+
   var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
   var STATE_CODES = { 'Andhra Pradesh': 'AP', 'Haryana': 'HR', 'Uttar Pradesh': 'UP', 'Punjab': 'PB', 'Madhya Pradesh': 'MP', 'Rajasthan': 'RJ', 'Telangana': 'TG', 'Gujarat': 'GJ', 'Maharashtra': 'MH', 'Karnataka': 'KA', 'Head office': 'HO' };
   function stateCode(s) { return STATE_CODES[s] || String(s || '').split(/\s+/).map(function (w) { return w.charAt(0); }).join('').toUpperCase().slice(0, 3); }
@@ -439,6 +451,8 @@ var GoalLogic = (function () {
       c.group = c.group || '';
       c.milestone = c.milestone || '';
       c.team = teamOf[c.owner] || c.team || '';
+      c.steps = parseSteps(t.steps);
+      c.stepsDone = c.steps.filter(function (x) { return x.done; }).length;
       byId[c.id] = c; return c;
     });
 
@@ -674,7 +688,7 @@ var GoalLogic = (function () {
     return span > 0 ? Math.max(0, Math.min(100, Math.round(diff(today, g.start) / span * 100))) : 100;
   }
 
-  return { compute: compute, timeUsed: timeUsed, stateCode: stateCode, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
+  return { compute: compute, timeUsed: timeUsed, stateCode: stateCode, parseSteps: parseSteps, formatSteps: formatSteps, yes: yes, DEFAULT_STATES: DEFAULT_STATES, BLOCKER_TYPES: ['Internal team', 'External party', 'Decision needed', 'Money or budget'], diff: diff, addDays: addDays, deadline: deadline, isDone: isDone, isClosed: isClosed, list: list,
     TASK_STATUSES: TASK_STATUSES, APPROVAL_STATUSES: APPROVAL_STATUSES, GOAL_STATES: GOAL_STATES, PRIORITIES: PRIORITIES };
 })();
 
@@ -884,6 +898,12 @@ var GoalActions = (function () {
     if (d.due !== undefined) t.due = date(d.due, 'Due date', true);
     if (d.remarks !== undefined) t.remarks = str(d.remarks);
     if (d.link !== undefined) t.link = link(d.link);
+    if (d.steps !== undefined) {
+      var st = L.parseSteps(d.steps);
+      st.forEach(function (x) { if (x.title.length > 200) fail('Keep each step short: one line of up to 200 characters.'); });
+      if (st.length > 30) fail('A task can have up to 30 steps. Split it into two tasks.');
+      t.steps = L.formatSteps(st);
+    }
     if (t.start && t.due && t.start > t.due) fail('The start date is after the due date.');
   }
 
@@ -972,8 +992,8 @@ var GoalActions = (function () {
       }
       var t = { id: nextId(db, db.tasks, 'T-', 4), goal: g.id, milestone: '', type: d.type === 'Approval' ? 'Approval' : 'Task', title: '', team: '', owner: '',
         supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: d.status === 'Waiting' && d.type === 'Approval' ? 'Waiting' : 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', link: '', doneOn: '',
-        states: [], group: '', blockerType: '', clearBy: '', clearDate: '', lastUpdated: ctx.today };
-      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '', link: d.link || '' });
+        states: [], group: '', blockerType: '', clearBy: '', clearDate: '', steps: '', lastUpdated: ctx.today };
+      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '', link: d.link || '', steps: d.steps || '' });
       db.tasks.push(t);
       if (d.beforeTaskId) { // planning backwards: the later task now waits on this one
         var next = find(db.tasks, d.beforeTaskId, 'task');
@@ -985,7 +1005,7 @@ var GoalActions = (function () {
     updateTask: function (db, d, ctx) {
       var t = find(db.tasks, d.id, 'task'), wasDue = t.due, wasTitle = t.title, wasOpen = !L.isClosed(t);
       checkStale(db, t, d);
-      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks', 'link'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
+      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks', 'link', 'steps'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
       if (f.ownerTeam !== undefined && f.owner === undefined) f.owner = t.owner;
       if (t.group && f.states !== undefined && L.list(f.states).length !== 1) fail('This task is one of a set repeated for each state, so it covers exactly one state.');
       taskFields(db, t, f);
@@ -996,7 +1016,8 @@ var GoalActions = (function () {
         log(db, ctx, t.goal, t.id, 'Renamed "' + wasTitle + '" to "' + t.title + '" for every state');
         return t.id;
       }
-      log(db, ctx, t.goal, t.id, wasDue !== t.due ? 'Changed the planned due date of "' + t.title + '" to ' + nice(t.due) : 'Edited "' + t.title + '"');
+      var onlySteps = f.steps !== undefined && Object.keys(f).length === 1, sl = L.parseSteps(t.steps);
+      log(db, ctx, t.goal, t.id, onlySteps ? 'Changed the steps of "' + t.title + '": ' + sl.filter(function (x) { return x.done; }).length + ' of ' + sl.length + ' done' : wasDue !== t.due ? 'Changed the planned due date of "' + t.title + '" to ' + nice(t.due) : 'Edited "' + t.title + '"');
       return t.id;
     },
     updateStatus: function (db, d, ctx) {
@@ -1051,6 +1072,19 @@ var GoalActions = (function () {
       if (t.status === 'Sent back' && was !== 'Sent back') reopenRequest(db, ctx, t);
       if (L.isClosed(t) && wasOpen) moveChain(db, ctx, t);
       if (!L.isClosed(t) && !wasOpen) settleChains(db, ctx, dependents(db, t));
+      return t.id;
+    },
+    // Tick or untick one step of a task. The first tick starts a task that had not started.
+    tickStep: function (db, d, ctx) {
+      var t = find(db.tasks, d.id, 'task'), list = L.parseSteps(t.steps), i = Number(d.index), s = list[i];
+      if (!s || (d.title !== undefined && !same(d.title, s.title))) fail('The steps of this task have changed. Refresh to see the latest.');
+      s.done = !!d.done; s.on = s.done ? (date(d.on, 'Done date') || ctx.today) : '';
+      if (s.on > ctx.today) fail('The done date can\'t be in the future.');
+      t.steps = L.formatSteps(list); t.lastUpdated = ctx.today;
+      var started = s.done && t.type !== 'Approval' && t.status === 'Not started';
+      if (started) { t.status = 'In progress'; t.statusSince = ctx.today; }
+      var n = list.filter(function (x) { return x.done; }).length;
+      log(db, ctx, t.goal, t.id, (s.done ? 'Ticked' : 'Unticked') + ' the step "' + s.title + '" of "' + t.title + '": ' + n + ' of ' + list.length + ' steps done' + (started ? '. The task is now in progress' : ''));
       return t.id;
     },
     removeTask: function (db, d, ctx) {

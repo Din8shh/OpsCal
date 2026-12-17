@@ -105,6 +105,19 @@ var SAMPLE_DATA = (function () {
     T('T-0506', 'G-06', 'M-052', 'Certification audit', 'Meera J.', ['T-0505'], '2027-06-15', '2027-07-20', 'Not started', {})
   ].forEach(add);
 
+  // ---- steps inside some tasks: a checklist, one line each, ticked as the work moves
+  var STEPS = {
+    'T-0101': '[x 2026-11-27] Draft the template\n[x 2026-12-02] Agree the assumptions with Finance\n[x 2026-12-04] Send it to every state',
+    'T-0203': '[ ] Create the company account\n[ ] Load the employee list\n[ ] Set shift rules for each plant\n[ ] Connect to payroll',
+    'T-0302': '[x 2026-12-12] Get the lease draft\n[x 2026-12-15] Legal review\n[ ] Landlord replies to our comments\n[ ] Final draft agreed',
+    'T-0401': '[x 2026-12-11] Collect last year\'s issues\n[x 2026-12-15] Draft the checklist\n[ ] Plant heads add their items\n[ ] Sign-off by the Maintenance head',
+    'T-0502': '[x 2026-12-12] List the documents we have\n[x 2026-12-15] Walk through each process\n[ ] Write the gap report\n[ ] Agree the action plan'
+  };
+  var budget = ['Collect plant-wise costs', 'Draft the state budget', 'Review with the state head', 'Upload to the budget folder'], bdays = ['2026-12-09', '2026-12-11', '2026-12-13', '2026-12-14'];
+  var bdone = { 'T-0102': 2, 'T-0103': 4, 'T-0104': 3, 'T-0105': 1, 'T-0106': 2, 'T-0107': 2, 'T-0108': 1, 'T-0109': 4, 'T-0110': 1, 'T-0111': 0 };
+  Object.keys(bdone).forEach(function (id) { STEPS[id] = budget.map(function (s, i) { return i < bdone[id] ? '[x ' + bdays[i] + '] ' + s : '[ ] ' + s; }).join('\n'); });
+  tasks.forEach(function (t) { t.steps = STEPS[t.id] || ''; });
+
   var states10 = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh'];
   return {
     settings: { dueSoonDays: 7, approvalWaitDays: 3, escalateDays: [1, 3],

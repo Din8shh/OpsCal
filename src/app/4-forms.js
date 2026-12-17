@@ -112,7 +112,7 @@ const itemStates = (g, sel) => !g || (g.states || []).length < 2 ? '' : F('State
 function msForm(o) {
   const g = M.g[o.goal], m = o.id ? M.m[o.id] : null;
   const goalPick = !o.goal ? F('Goal', inSelect('goal', goalOptions(), '', 'Pick a goal')) : '';
-  openDialog({ title: m ? 'Edit milestone' : o.before ? 'Add a step before' : 'Add a milestone', intro: o.before ? 'This checkpoint has to land before <b>' + esc(o.before.title) + '</b> (' + esc(fmtL(o.before.due)) + ').' : m ? '' : 'A checkpoint on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '.',
+  openDialog({ title: m ? 'Edit milestone' : o.before ? 'Add a milestone before' : 'Add a milestone', intro: o.before ? 'This checkpoint has to land before <b>' + esc(o.before.title) + '</b> (' + esc(fmtL(o.before.due)) + ').' : m ? '' : 'A checkpoint on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '.',
     body: goalPick + F('Milestone', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'milestone') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
     ok: m ? 'Save' : 'Add milestone',
     left: m ? '<button type="button" class="btn ghost danger" data-act="delms" data-ms="' + esc(m.id) + '">' + icon('trash', 15) + 'Delete</button>' : '',
@@ -178,6 +178,7 @@ function taskForm(o) {
   const body = (t ? '' : '<div class="typeseg" role="radiogroup" aria-label="Type"><label><input type="radio" name="type" value="Task"' + (type === 'Task' ? ' checked' : '') + '>Task</label><label><input type="radio" name="type" value="Approval"' + (type === 'Approval' ? ' checked' : '') + '>Approval</label></div>') +
     '<div class="typeHint msg info" style="display:none">An approval is a sign-off someone has to give. The owner is the approver, and the tracker flags it when it waits too long.</div>' +
     '<label class="f"><span class="fl lblTitle">' + (type === 'Approval' ? 'What needs approving?' : 'Task') + '</span>' + inText('title', t ? t.title : '', type === 'Approval' ? 'e.g. Business Head approval for parts budget' : 'e.g. Place parts order') + '</label>' +
+    '<label class="f"><span class="fl">Steps <span class="hint">optional, one per line, in order</span></span><textarea name="steps" class="stin" rows="3" placeholder="' + (type === 'Approval' ? 'e.g. Share the note\nAnswer questions' : 'e.g. Get three quotes\nPick the vendor\nRaise the PO') + '">' + esc(t ? (t.steps || []).map(x => x.title).join('\n') : '') + '</textarea></label>' +
     (o.goal || t ? '' : F('Goal', inSelect('goal', goalOptions(), gid, 'Pick a goal'))) +
     '<div class="row2"><div id="msBox">' + F('Milestone', msSelect(gid, t ? t.milestone : o.milestone || '')) + '</div>' + ownerBlock(type === 'Approval' ? 'Approver' : 'Owner', t ? t.owner : '') + '</div>' +
     '<div class="row2">' + F('Start date', inDate('start', t ? t.start : ''), 'optional') + F(t && t.revisedDue ? 'Planned due date' : 'Due date', inDate('due', t ? t.due : o.due || ''), t && t.revisedDue ? 'now expected ' + fmt(t.revisedDue) : '') + '</div>' +
@@ -187,16 +188,16 @@ function taskForm(o) {
     linkField(t ? t.link : '', type === 'Approval' ? 'approval' : 'task') +
     F('Notes', '<textarea name="remarks" placeholder="Anything the owner should know">' + esc(t ? t.remarks : '') + '</textarea>', 'optional') + '<div class="warns"></div>';
   let lastGoal = gid; repKey = null;
-  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a step before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
-    intro: o.before ? '<b>' + esc(o.before.title) + '</b> will wait for this step. Its due date is set just before that one starts.' : t ? (t.revisedDue ? 'To move the date, set the status to Delayed. The first planned date is kept so delays stay visible.' : '') : 'One piece of work, one owner, one due date.',
-    body, ok: t ? 'Save changes' : o.before ? 'Add step' : type === 'Approval' ? 'Add approval' : 'Add task',
+  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a task before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
+    intro: o.before ? '<b>' + esc(o.before.title) + '</b> will wait for this task. Its due date is set just before that one starts.' : t ? (t.revisedDue ? 'To move the date, set the status to Delayed. The first planned date is kept so delays stay visible.' : '') : 'One piece of work, one owner, one due date.',
+    body, ok: t ? 'Save changes' : o.before ? 'Add task' : type === 'Approval' ? 'Add approval' : 'Add task',
     onInput: () => {
       watchOwners();
       const ty = v('type') || type, g = o.goal || (t && t.goal) || v('goal');
       $('.lblTitle', form).textContent = ty === 'Approval' ? 'What needs approving?' : 'Task';
       $('.typeHint', form).style.display = ty === 'Approval' && !t ? '' : 'none';
       const ob = $('.ownerb .fl', form); if (ob) ob.textContent = ty === 'Approval' ? 'Approver' : 'Owner';
-      if (!t) $('[data-ok]', form).textContent = o.before ? 'Add step' : ty === 'Approval' ? 'Add approval' : 'Add task';
+      if (!t) $('[data-ok]', form).textContent = o.before ? 'Add task' : ty === 'Approval' ? 'Add approval' : 'Add task';
       if (g !== lastGoal) { lastGoal = g; $('#msBox', form).innerHTML = F('Milestone', msSelect(g, '')); $('#depBox', form).innerHTML = g ? depsHtml(g) : ''; $('#stBox', form).innerHTML = taskStates(g); repKey = null; }
       syncRepeat();
       const w = [], due = v('due'), gg = M.g[g], mm = M.m[v('milestone')];
@@ -206,7 +207,8 @@ function taskForm(o) {
       warn(w);
     },
     onSubmit: () => {
-      const d = { title: v('title'), owner: v('owner'), ownerTeam: v('ownerTeam'), milestone: v('milestone') || '', start: v('start'), due: v('due'), dependsOn: checked('dependsOn'), supportingTeams: checked('supportingTeams'), remarks: v('remarks'), link: v('link') };
+      const steps = readSteps(v('steps'), t);
+      const d = { steps, title: v('title'), owner: v('owner'), ownerTeam: v('ownerTeam'), milestone: v('milestone') || '', start: v('start'), due: v('due'), dependsOn: checked('dependsOn'), supportingTeams: checked('supportingTeams'), remarks: v('remarks'), link: v('link') };
       if ($('[data-picker=states]', form)) { d.states = checked('states'); if (!d.states.length) throw new Error('Pick at least one state.'); }
       if (v('how') === 'repeat' && d.states && d.states.length > 1) {
         d.repeat = true;
@@ -222,6 +224,7 @@ function taskForm(o) {
         d.dependsOn = d.dependsOn.concat(t.dependsOn.filter(id => !M.t[id])); // keep links to tasks this person can't see
         if (d.states && t.states.length === 0 && d.states.length === (M.g[t.goal].states || []).length) d.states = [];
         const ch = changes(t, { title: d.title, owner: d.owner, milestone: d.milestone, start: d.start, due: d.due, dependsOn: d.dependsOn, supportingTeams: d.supportingTeams, remarks: d.remarks, link: d.link, states: d.states }, { 'owner>ownerTeam': d.ownerTeam });
+        if (L.formatSteps(steps) !== L.formatSteps(t.steps || [])) ch.steps = steps;
         if (t.group) ch.renameGroup = d.renameGroup;
         if (!Object.keys(ch).some(k => ['id', '_was', 'renameGroup'].indexOf(k) < 0)) return 'Nothing changed';
         return save('updateTask', ch).then(() => 'Changes saved');
@@ -231,6 +234,12 @@ function taskForm(o) {
       if (o.before) d.beforeTaskId = o.before.id;
       return save('addTask', d).then(id => { if (S.route.name !== 'work' && location.hash !== '#goal-' + d.goal) location.hash = 'goal-' + d.goal; flash(id); return d.repeat ? 'Added for ' + plural(d.perState.length, 'state') : (d.type === 'Approval' ? 'Approval' : 'Task') + ' added'; });
     } });
+}
+// Steps typed one per line. A step keeps its tick when its words are kept.
+function readSteps(text, t) {
+  const was = {}; ((t && t.steps) || []).forEach(x => { const k = String(x.title).toLowerCase(); if (!was[k]) was[k] = x; });
+  return String(text || '').split(/\r?\n/).map(x => x.replace(/^\s*(?:[-\u2022*]|\d+[.)])\s+/, '').replace(/^\s*\[[^\]]*\]\s*/, '').trim()).filter(Boolean)
+    .map(title => { const w = was[title.toLowerCase()]; return { title, done: !!(w && w.done), on: w && w.done ? w.on : '' }; });
 }
 // ---- Approval chain: Head office, then Business Head, then Finance. Untick any step that is not needed.
 function chainForm(o) {

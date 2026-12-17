@@ -202,6 +202,12 @@ var GoalActions = (function () {
     if (d.due !== undefined) t.due = date(d.due, 'Due date', true);
     if (d.remarks !== undefined) t.remarks = str(d.remarks);
     if (d.link !== undefined) t.link = link(d.link);
+    if (d.steps !== undefined) {
+      var st = L.parseSteps(d.steps);
+      st.forEach(function (x) { if (x.title.length > 200) fail('Keep each step short: one line of up to 200 characters.'); });
+      if (st.length > 30) fail('A task can have up to 30 steps. Split it into two tasks.');
+      t.steps = L.formatSteps(st);
+    }
     if (t.start && t.due && t.start > t.due) fail('The start date is after the due date.');
   }
 
@@ -290,8 +296,8 @@ var GoalActions = (function () {
       }
       var t = { id: nextId(db, db.tasks, 'T-', 4), goal: g.id, milestone: '', type: d.type === 'Approval' ? 'Approval' : 'Task', title: '', team: '', owner: '',
         supportingTeams: [], dependsOn: [], start: '', due: '', revisedDue: '', status: d.status === 'Waiting' && d.type === 'Approval' ? 'Waiting' : 'Not started', statusSince: ctx.today, delayReason: '', remarks: '', link: '', doneOn: '',
-        states: [], group: '', blockerType: '', clearBy: '', clearDate: '', lastUpdated: ctx.today };
-      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '', link: d.link || '' });
+        states: [], group: '', blockerType: '', clearBy: '', clearDate: '', steps: '', lastUpdated: ctx.today };
+      taskFields(db, t, { title: d.title, owner: d.owner, ownerTeam: d.ownerTeam, milestone: d.milestone || '', states: d.states || [], supportingTeams: d.supportingTeams || [], dependsOn: d.dependsOn || [], start: d.start || '', due: d.due, remarks: d.remarks || '', link: d.link || '', steps: d.steps || '' });
       db.tasks.push(t);
       if (d.beforeTaskId) { // planning backwards: the later task now waits on this one
         var next = find(db.tasks, d.beforeTaskId, 'task');
@@ -303,7 +309,7 @@ var GoalActions = (function () {
     updateTask: function (db, d, ctx) {
       var t = find(db.tasks, d.id, 'task'), wasDue = t.due, wasTitle = t.title, wasOpen = !L.isClosed(t);
       checkStale(db, t, d);
-      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks', 'link'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
+      var f = {}; ['title', 'type', 'owner', 'ownerTeam', 'milestone', 'states', 'supportingTeams', 'dependsOn', 'start', 'due', 'remarks', 'link', 'steps'].forEach(function (k) { if (d[k] !== undefined) f[k] = d[k]; });
       if (f.ownerTeam !== undefined && f.owner === undefined) f.owner = t.owner;
       if (t.group && f.states !== undefined && L.list(f.states).length !== 1) fail('This task is one of a set repeated for each state, so it covers exactly one state.');
       taskFields(db, t, f);
@@ -314,7 +320,8 @@ var GoalActions = (function () {
         log(db, ctx, t.goal, t.id, 'Renamed "' + wasTitle + '" to "' + t.title + '" for every state');
         return t.id;
       }
-      log(db, ctx, t.goal, t.id, wasDue !== t.due ? 'Changed the planned due date of "' + t.title + '" to ' + nice(t.due) : 'Edited "' + t.title + '"');
+      var onlySteps = f.steps !== undefined && Object.keys(f).length === 1, sl = L.parseSteps(t.steps);
+      log(db, ctx, t.goal, t.id, onlySteps ? 'Changed the steps of "' + t.title + '": ' + sl.filter(function (x) { return x.done; }).length + ' of ' + sl.length + ' done' : wasDue !== t.due ? 'Changed the planned due date of "' + t.title + '" to ' + nice(t.due) : 'Edited "' + t.title + '"');
       return t.id;
     },
     updateStatus: function (db, d, ctx) {
@@ -369,6 +376,19 @@ var GoalActions = (function () {
       if (t.status === 'Sent back' && was !== 'Sent back') reopenRequest(db, ctx, t);
       if (L.isClosed(t) && wasOpen) moveChain(db, ctx, t);
       if (!L.isClosed(t) && !wasOpen) settleChains(db, ctx, dependents(db, t));
+      return t.id;
+    },
+    // Tick or untick one step of a task. The first tick starts a task that had not started.
+    tickStep: function (db, d, ctx) {
+      var t = find(db.tasks, d.id, 'task'), list = L.parseSteps(t.steps), i = Number(d.index), s = list[i];
+      if (!s || (d.title !== undefined && !same(d.title, s.title))) fail('The steps of this task have changed. Refresh to see the latest.');
+      s.done = !!d.done; s.on = s.done ? (date(d.on, 'Done date') || ctx.today) : '';
+      if (s.on > ctx.today) fail('The done date can\'t be in the future.');
+      t.steps = L.formatSteps(list); t.lastUpdated = ctx.today;
+      var started = s.done && t.type !== 'Approval' && t.status === 'Not started';
+      if (started) { t.status = 'In progress'; t.statusSince = ctx.today; }
+      var n = list.filter(function (x) { return x.done; }).length;
+      log(db, ctx, t.goal, t.id, (s.done ? 'Ticked' : 'Unticked') + ' the step "' + s.title + '" of "' + t.title + '": ' + n + ' of ' + list.length + ' steps done' + (started ? '. The task is now in progress' : ''));
       return t.id;
     },
     removeTask: function (db, d, ctx) {
