@@ -38,7 +38,6 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
 const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYF = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-const AV = ['#3B5BDB', '#0C8599', '#2B8A3E', '#E8590C', '#C2255C', '#7048E8', '#1971C2', '#5C940D', '#D9480F', '#9C36B5'];
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const P = d => { const p = String(d).split('-'); return { y: +p[0], m: +p[1], d: +p[2] }; };
@@ -53,8 +52,8 @@ const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
 const byKey = f => (a, b) => { const x = f(a), y = f(b); return x < y ? -1 : x > y ? 1 : 0; };
 const clone = o => JSON.parse(JSON.stringify(o));
 const initials = n => { const p = String(n || '?').replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
-const hue = n => { let h = 0; String(n).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return AV[h % AV.length]; };
-const avatar = (n, s) => '<span class="av" style="width:' + s + 'px;height:' + s + 'px;font-size:' + Math.round(s * .4) + 'px;background:' + hue(n) + '" aria-hidden="true">' + esc(initials(n)) + '</span>';
+// people are neutral grey discs: colour is kept for health
+const avatar = (n, s) => '<span class="av" style="width:' + s + 'px;height:' + s + 'px;font-size:' + Math.max(11, Math.round(s * .4)) + 'px" aria-hidden="true">' + esc(initials(n)) + '</span>';
 const who = (n, s) => n ? '<span class="who">' + avatar(n, s || 24) + '<span>' + esc(n) + '</span></span>' : '<span class="who faint">No owner</span>';
 const firstName = n => String(n || '').split(' ')[0];
 
@@ -357,7 +356,9 @@ function problems(g, p) {
     const m = x.m; if (x.done || !m.late || hit[m.id]) return;
     const S0 = '<b>Step ' + (k + 1) + ', ' + esc(m.title) + '</b>', past = m.due && dn(m.due) < 0;
     const html = past ? S0 + ' was due ' + fds(m.due) + (x.tasks.length ? ' and is <em class="xl">' + plural(-dn(m.due), 'day') + ' late</em>.' : ' and has no tasks yet.') : S0 + ' is due ' + fds(m.due) + ', but its work runs to ' + fds(m.forecast) + '.';
-    const lanes = p.lanes.filter(s => p.applies(x, s));
+    // only the places still working in that step (or every place, when the step has no tasks yet)
+    const lanes = p.lanes.filter(s => p.applies(x, s) && (!x.tasks.length || x.tasks.some(t => !t.done && inLane(t, s))));
+    if (!lanes.length) return;
     out.push({ rank: 7e5 + (past ? -dn(m.due) : 0), html, lanes, words: past ? 'step late' : 'step runs late', tone: worst(lanes.map(s => p.sh[s] || 'ok')), step: k });
   });
   out.sort((a, b) => b.rank - a.rank);
@@ -585,7 +586,7 @@ function navigate() {
 // Widths change the picture (the phone bands, the goal's timeline): redraw when the space really changed
 if (window.ResizeObserver) new ResizeObserver(() => {
   if (!D || !$('#app')) return; const w = mainW();
-  if (Math.abs(w - (S.lastW || 0)) > 4 && (narrow() !== (S.lastW < 660) || (S.route.name === 'goal' && S.g && S.g.tab === 'timeline'))) render();
+  if (Math.abs(w - (S.lastW || 0)) > 4 && (narrow() !== (S.lastW < 660) || S.route.name === 'goal')) render(); // the goal page: the timeline's scale, and grid or state blocks
   else S.lastW = w;
   side();
 }).observe(document.documentElement);
@@ -753,10 +754,16 @@ function cell10(g, p, s, k) {
       : isAppr(t) && t.status === 'Waiting' ? 'waiting <em class="xw">' + plural(t.statusDays || 0, 'day') + '</em>' : esc(lc(top.s.txt));
     return { c: 'now ' + tn, h: SHP(tn, 8) + '<span>' + (isAppr(t) ? 'Approval ' : 'Task ') + w + '</span>' };
   }
+  // the step's own date has passed with this state's work still open: say that first
+  if (open.length && x.m.due && dn(x.m.due) < 0) { const tn = sh === 'ok' ? 'warn' : sh; return { c: 'now ' + tn, h: SHP(tn, 8) + '<span>Step <em class="xl">' + plural(-dn(x.m.due), 'day') + ' late</em></span>' }; }
   let w;
   const free = open.filter(o => !o.s.wait);
   if (!open.length) w = 'All done';
-  else if (!free.length) w = 'Waits on ' + lc(waitWords(waitList(open[0].t)));
+  else if (!free.length) {
+    // waiting is grey words, short: the full sentence is in the task list below
+    const wl = waitList(open[0].t), ks = uniq(wl.map(t => p.info.findIndex(y => y.m.id === t.milestone))).filter(i => i >= 0 && i !== k);
+    return { c: 'now up', h: '<span>' + (wl.length && wl.every(t => isAppr(t)) ? 'Waits on approval' : ks.length === 1 ? 'Waits on step ' + (ks[0] + 1) : wl.length > 1 ? 'Waits on ' + plural(wl.length, 'task') : 'Waits on a task') + '</span>' };
+  }
   else if (x.start > S.today && free.every(o => o.t.status === 'Not started')) w = 'Starts ' + fds(x.start);
   else {
     const md = Math.min.apply(null, free.map(o => o.d)), at = free.filter(o => o.d === md), kind = at.every(o => isAppr(o.t)) ? 'approval' : 'task';
@@ -797,6 +804,8 @@ function grid10(g, p, o) {
   });
   return h + '</tbody></table></div></section>';
 }
+// the grid only while each step column keeps about 96 px; narrower than that, the state blocks below
+const gridFits = (p, cw) => ((cw || mainW()) - (innerWidth <= 860 ? 226 : 286)) / Math.max(1, NS(p)) >= 96;
 // the phone: the steps as a list you can tap, then each state with its own short path, the cell it is in, and its sentence
 function gridPhone10(g, p, o) {
   o = o || {};
@@ -880,7 +889,7 @@ function viewGoal() {
   if (G0.sstep != null && G0.sstep >= NS(p)) G0.sstep = null;
   let body = '';
   if (tab === 'steps') {
-    body = (ph ? gridPhone10(g, p) : grid10(g, p)) +
+    body = (ph || !gridFits(p) ? gridPhone10(g, p) : grid10(g, p)) +
       (G0.edit ? '<div class="card edbar"><button class="btn sm" type="button" data-act="addms" data-goal="' + esc(g.id) + '">+ Add step</button><button class="btn sm" type="button" data-act="addchain" data-goal="' + esc(g.id) + '">+ Approval chain</button><button class="btn sm" type="button" data-act="editgoal" data-id="' + esc(g.id) + '">Edit goal, targets and status</button><span class="edn">Steps run in date order. Change a step\'s date to move it.</span></div>' : '') +
       tasks10(g, p);
   } else if (tab === 'timeline') {
@@ -955,7 +964,12 @@ function stateLines(g, p, w, o) {
     });
     tr += lateBar(w, late, mid + h / 2 + 3);
     const tg = s && g.stateTargets && g.stateTargets[s];
-    if (tg && tg !== g.target) { const x = X(w, tg); if (x <= w.U) tr += '<span class="h-flag num" style="left:' + (Math.max(x, end) + 6).toFixed(1) + 'px;top:' + (mid - 6) + 'px">' + FLAG + fmt(tg) + '</span>'; }
+    if (tg && tg !== g.target) {
+      // the state's own target: after its line; near the right edge the label sits above the line, ending at the flag
+      const x = X(w, tg), lb = fmt(tg), fw = tw(lb, 12, 400) + 16, l = Math.max(x, end) + 6;
+      if (x <= w.U) tr += l + fw <= w.W - 6 ? '<span class="h-flag num" style="left:' + l.toFixed(1) + 'px;top:' + (mid - 6) + 'px">' + FLAG + lb + '</span>'
+        : '<span class="h-flag num" style="left:' + Math.min(x + 8, w.W - 6).toFixed(1) + 'px;top:' + Math.max(0, mid - h / 2 - 15) + 'px;transform:translate(-100%,-1px)">' + lb + FLAG + '</span>';
+    }
     const lab = o.label === 'code' ? (s ? code(s) : 'Goal') : placeName(s), multi = p.lanes.length > 1;
     const attrs = o.rv || !multi ? '' : ' data-sl="' + esc(s) + '" role="button" tabindex="0" aria-label="' + esc(placeName(s) + ', ' + HL[sh][0]) + '" aria-pressed="' + (o.sel === s) + '"';
     return '<div class="h-sl' + (multi && o.sel === s ? ' sel' : '') + '" style="--lh:' + lh + 'px"' + attrs + '><div class="h-sn" title="' + esc(placeName(s)) + '">' + SHP(sh, 9) + '<span>' + esc(lab) + '</span></div><div class="h-tr">' + tr + '</div></div>';
@@ -963,7 +977,9 @@ function stateLines(g, p, w, o) {
 }
 function goalCanvas(g, cw, o) {
   o = o || {}; const p = PI(g), ph = cw < 640;
-  const lw = ph ? 64 : cw < 800 ? 150 : cw < 1100 ? 190 : 220, W = cw - lw - 2, n = p.lanes.length, lh = ph ? 52 : (n > 6 ? 52 : 68);
+  // the name column fits the longest place name (up to 40 px more than the base width), then wraps to two lines
+  const lw0 = ph ? 64 : cw < 800 ? 150 : cw < 1100 ? 190 : 220, nmW = ph ? 0 : Math.max.apply(null, p.lanes.map(s => tw(placeName(s), cw < 860 ? 14 : 15, 500)).concat(0));
+  const lw = ph ? lw0 : Math.max(lw0, Math.min(lw0 + 40, Math.ceil(nmW + 46))), W = cw - lw - 2, n = p.lanes.length, lh = ph ? 52 : (n > 6 ? 52 : 68);
   const tgt = g.target || p.info.map(x => x.end).sort().pop() || L.addDays(S.today, 30);
   const g0 = [g.start, p.info[0] && p.info[0].start].filter(Boolean).sort()[0] || S.today;
   let wsI = L.addDays(g0, -4), weI = L.addDays(tgt, 6);
@@ -972,20 +988,25 @@ function goalCanvas(g, cw, o) {
   if (S.today < wsI) wsI = L.addDays(S.today, -4); if (S.today > weI) weI = L.addDays(S.today, 6);
   if (L.diff(weI, wsI) < 21) weI = L.addDays(wsI, 21);
   const w = { ws: msOf0(wsI), we: msOf0(weI), U: W - 24, W, range: L.diff(weI, wsI) }, xs = d => X(w, d);
-  const HH = ph ? 100 : 112;
+  // the current step's name: on the phone a long one takes two lines and the head grows; on wider screens it slides left to stay whole
+  const cx = p.info[p.cur] && !p.info[p.cur].done ? p.info[p.cur] : null, ext = ph && cx && tw((p.cur + 1) + ' · ' + cx.m.title, 14, 600) > W - 12 ? 19 : 0;
+  const HH = (ph ? 100 : 112) + ext;
   let cols = '', heads = '';
   const roomOf = (x, k) => (k === p.info.length - 1 ? W - xs(x.start) - 8 : xs(x.end) - xs(x.start)) - 12;
   // if any step's name can't fit its column, number every step (names stay where they fit)
   const numd = !ph && p.info.some((x, k) => !(x.done && xs(x.end) - xs(x.start) < 8) && !(k === p.cur && !x.done) && roomOf(x, k) <= tw(x.m.title, 14, 600));
   p.info.forEach((x, k) => {
     const a = xs(x.start), b = xs(x.end), cur = k === p.cur && !x.done;
-    if (x.done && b - a < 8) { heads += '<span class="g-mh dn" style="left:' + (a - 14).toFixed(1) + 'px;top:' + (ph ? 48 : 52) + 'px" title="' + esc(x.m.title) + ': done" aria-label="' + esc(x.m.title) + ', done">' + TICK + '</span>'; return; }
+    if (x.done && b - a < 8) { heads += '<span class="g-mh dn" style="left:' + (a - 14).toFixed(1) + 'px;top:' + (ph ? 48 + ext : 52) + 'px" title="' + esc(x.m.title) + ': done" aria-label="' + esc(x.m.title) + ', done">' + TICK + '</span>'; return; }
     cols += (cur ? '<i class="g-colh" style="left:' + a.toFixed(1) + 'px;width:' + Math.max(2, b - a).toFixed(1) + 'px"></i>' : '') + '<i class="g-colb" style="left:' + a.toFixed(1) + 'px"></i>';
     const nm = x.m.title, dts = fmt(x.start) + ' – ' + fmt(x.end);
     if (ph) {
-      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:48px" title="' + esc(nm) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
-      if (cur) heads += '<span class="g-mh cur" style="left:0;top:10px"><b>' + (k + 1) + ' · ' + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
-    } else if (cur) heads += '<span class="g-mh cur" style="left:' + (a + 8).toFixed(1) + 'px;top:8px"><b>' + (numd ? (k + 1) + ' · ' : '') + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
+      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:' + (48 + ext) + 'px" title="' + esc(nm) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
+      if (cur) heads += '<span class="g-mh cur' + (ext ? ' w2' : '') + '" style="left:0;top:10px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + (k + 1) + ' · ' + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
+    } else if (cur) {
+      const lab = (numd ? (k + 1) + ' · ' : '') + nm, wd = Math.max(tw(lab, 14, 600), tw(dts + ' · now', 12, 400)), l = Math.max(0, Math.min(a + 8, W - 8 - wd));
+      heads += '<span class="g-mh cur" style="left:' + l.toFixed(1) + 'px;top:8px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + esc(lab) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
+    }
     else {
       const room = roomOf(x, k), lab = (numd ? (x.done ? '✓' : k + 1) + ' · ' : '') + nm;
       if (room > tw(lab, 14, 600)) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px"><b>' + esc(lab) + '</b><span class="num">' + (x.done ? 'Done' : dts) + '</span></span>';
@@ -1023,7 +1044,7 @@ function tray10(g, p, s) {
 
 // ================================================================ Goals: every goal, by status
 function pageHead(label, parts, right) {
-  return '<div class="pgh"><div><p class="date">' + label + '</p><h1>' + parts.map(x => { const n = x[0], l = x[1], t = x[2], k = x[3];
+  return '<div class="pgh"><div><p class="date">' + label + '</p><h1 class="hrow">' + parts.map(x => { const n = x[0], l = x[1], t = x[2], k = x[3];
     return n ? (k ? '<button class="hk ' + (t || '') + '" type="button" ' + k + '>' + n + ' ' + l + '</button>' : '<span class="' + (t || '') + '">' + n + ' ' + l + '</span>') : '<span class="z">' + (x[4] || '0 ' + l) + '</span>'; }).join('<i aria-hidden="true">·</i>') + '</h1></div>' + (right || '') + '</div>';
 }
 const selectF = (id, label, opts, val) => '<label class="tbf"><span>' + label + '</span><select id="' + id + '">' + opts.map(o => { const v = Array.isArray(o) ? o[0] : o, l = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select></label>';
@@ -1163,7 +1184,7 @@ function taskSheet() {
     (ups.length ? '<div>' + feed(ups, false) + '</div>' : '');
   const canDelete = t.status === 'Not started' || (t.type === 'Approval' && t.status === 'Waiting');
   $('#sheet').innerHTML = '<div class="sh"><span>' + (g ? '<a href="#goal-' + esc(g.id) + '" data-close="sheet">' + esc(g.title) + '</a>' : '') + (m ? ' / ' + esc(m.title) : '') + '</span><button class="x" type="button" data-close="sheet" aria-label="Close">' + icon('x', 18) + '</button></div><div class="sb">' + b + '</div>' +
-    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a step before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
+    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a task before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
 }
 function statusModeForm(t, mode) {
   const copy = {
@@ -1386,7 +1407,7 @@ function editGoal(id) {
   stKey = null; delete form.dataset.ok2;
   const raw = S.base.goals.find(x => x.id === id) || {};
   openDialog({ title: 'Edit goal', body: F('Goal', inText('title', g.title)) + F('Done means', inText('doneMeans', g.doneMeans), 'one line everyone can agree on') + linkField(g.link, 'goal') +
-    '<div class="row2">' + F('Start date', inDate('start', raw.start || ''), 'the outer ring counts time from here') + F('Target date', inDate('target', g.target)) + '</div>' +
+    '<div class="row2">' + F('Start date', inDate('start', raw.start || ''), 'when work on the goal began') + F('Target date', inDate('target', g.target)) + '</div>' +
     '<div class="row2">' + ownerBlock('Goal owner', g.owner) + F('Area', inSelect('area', s.areas, g.area, 'No area')) + '</div>' +
     '<div class="row2">' + F('Priority', inSelect('priority', L.PRIORITIES, g.priority)) + F('Status', inSelect('state', [['Active', 'Active'], ['Achieved', 'Achieved'], ['On hold', 'On hold'], ['Dropped', 'Dropped']], g.state)) + '</div>' +
     goalStatesBlock(g) + '<div class="warns"></div>',
@@ -1415,7 +1436,7 @@ function msForm(o) {
   const g = M.g[o.goal], m = o.id ? M.m[o.id] : null;
   const goalPick = !o.goal ? F('Goal', inSelect('goal', goalOptions(), '', 'Pick a goal')) : '';
   openDialog({ title: m ? 'Edit step' : o.before ? 'Add a step before' : 'Add a step', intro: o.before ? 'This step has to be reached before <b>' + esc(o.before.title) + '</b> (' + esc(fmtL(o.before.due)) + ').' : m ? '' : 'A numbered step on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '. Steps run in date order, so its date sets its number.',
-    body: goalPick + F('Step', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'milestone') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
+    body: goalPick + F('Step', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'step') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
     ok: m ? 'Save' : 'Add step',
     left: m ? '<button type="button" class="btn ghost danger" data-act="delms" data-ms="' + esc(m.id) + '">' + icon('trash', 15) + 'Delete</button>' : '',
     onInput: () => {
@@ -1489,7 +1510,7 @@ function taskForm(o) {
     linkField(t ? t.link : '', type === 'Approval' ? 'approval' : 'task') +
     F('Notes', '<textarea name="remarks" placeholder="Anything the owner should know">' + esc(t ? t.remarks : '') + '</textarea>', 'optional') + '<div class="warns"></div>';
   let lastGoal = gid; repKey = null;
-  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a step before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
+  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a task before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
     intro: o.before ? '<b>' + esc(o.before.title) + '</b> will wait for this step. Its due date is set just before that one starts.' : t ? (t.revisedDue ? 'To move the date, set the status to Delayed. The first planned date is kept so delays stay visible.' : '') : 'One piece of work, one owner, one due date.',
     body, ok: t ? 'Save changes' : o.before ? 'Add step' : type === 'Approval' ? 'Add approval' : 'Add task',
     onInput: () => {
@@ -2057,7 +2078,7 @@ function drawReview() {
   } else {
     const g = gs[k - 1], p = PI(g);
     body = '<p class="date">Goal ' + k + ' of ' + gs.length + '</p><section class="card b10s rvm' + (ph ? ' phn' : '') + '">' + (ph ? pband10(g, { rv: 1 }) : band10(g, { rv: 1, big: 1 })) + '</section>' +
-      '<div class="rvg10">' + (ph ? gridPhone10(g, p, { rv: 1 }) : grid10(g, p, { rv: 1 })) + '</div>' + (g.doneMeans ? '<p class="m rvn">Done means: ' + esc(g.doneMeans) + '</p>' : '');
+      '<div class="rvg10">' + (ph || !gridFits(p, Math.min(innerWidth - 48, 1500)) ? gridPhone10(g, p, { rv: 1 }) : grid10(g, p, { rv: 1 })) + '</div>' + (g.doneMeans ? '<p class="m rvn">Done means: ' + esc(g.doneMeans) + '</p>' : '');
   }
   el.innerHTML = '<div class="rv" role="dialog" aria-modal="true" aria-label="Review"><div class="rvb"><b>Review</b><span class="num">' + (k + 1) + ' / ' + n + '</span><span class="sp"></span><button class="btn" type="button" data-rv="-1"' + (k ? '' : ' disabled') + '>‹ Back</button><button class="btn pri" type="button" data-rv="1"' + (k < n - 1 ? '' : ' disabled') + '>Next ›</button><button class="btn" type="button" data-close="review">Exit</button></div><div class="rvs" tabindex="-1">' + body + '</div></div>';
   const f = $('#review .rvs'); if (f) { f.scrollTop = 0; f.focus({ preventScroll: true }); }
@@ -2091,6 +2112,8 @@ document.addEventListener('click', e => {
   const d = c.dataset;
   if (!c.closest('#pop') && !d.menu) closePop();
   if (S.g && S.g.menu && !c.closest('.amw')) S.g.menu = false;
+  // picking an item closes the + Add menu at once, so one click opens it again later
+  if (S.g && S.g.menu && c.closest('.am')) { S.g.menu = false; const am = $('.am'), b = $('[data-gmenu]'); if (am) am.remove(); if (b) b.setAttribute('aria-expanded', 'false'); }
   if (d.skipto) { e.preventDefault(); $('#app').focus(); return; }
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.palx) { closePalette(); return; }

@@ -111,7 +111,7 @@ function taskSheet() {
     (ups.length ? '<div>' + feed(ups, false) + '</div>' : '');
   const canDelete = t.status === 'Not started' || (t.type === 'Approval' && t.status === 'Waiting');
   $('#sheet').innerHTML = '<div class="sh"><span>' + (g ? '<a href="#goal-' + esc(g.id) + '" data-close="sheet">' + esc(g.title) + '</a>' : '') + (m ? ' / ' + esc(m.title) : '') + '</span><button class="x" type="button" data-close="sheet" aria-label="Close">' + icon('x', 18) + '</button></div><div class="sb">' + b + '</div>' +
-    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a step before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
+    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a task before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
 }
 function statusModeForm(t, mode) {
   const copy = {

@@ -142,7 +142,7 @@ function navigate() {
 // Widths change the picture (the phone bands, the goal's timeline): redraw when the space really changed
 if (window.ResizeObserver) new ResizeObserver(() => {
   if (!D || !$('#app')) return; const w = mainW();
-  if (Math.abs(w - (S.lastW || 0)) > 4 && (narrow() !== (S.lastW < 660) || (S.route.name === 'goal' && S.g && S.g.tab === 'timeline'))) render();
+  if (Math.abs(w - (S.lastW || 0)) > 4 && (narrow() !== (S.lastW < 660) || S.route.name === 'goal')) render(); // the goal page: the timeline's scale, and grid or state blocks
   else S.lastW = w;
   side();
 }).observe(document.documentElement);

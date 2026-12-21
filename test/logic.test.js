@@ -58,4 +58,32 @@ assert.strictEqual(g['G-06'].confidential, true); assert.strictEqual(g['G-01'].c
 // blocker past its clear date, escalated to the Business Head after 3 days
 assert.strictEqual(t['T-0009'].clearOverdueBy, 2); assert.strictEqual(t['T-0009'].escalatedTo, 'Arjun M.'); assert.strictEqual(t['T-0009'].escalationLevel, 2);
 assert.match(t['T-0009'].attention.why, /Should have cleared 2 days ago, escalated to Arjun M\./);
+// a state's health comes from its own work (design v10): a late step only counts where the state still has work in it
+{
+  const T = (id, ms, st, status, due, x) => Object.assign({ id, goal: 'G-01', milestone: ms, type: 'Task', title: id, owner: 'A', due, status, states: [st] }, x || {});
+  const d = {
+    goals: [{ id: 'G-01', title: 'x', target: '2027-12-31', owner: 'A', state: 'Active', states: ['A', 'B', 'C', 'D', 'E'] }],
+    goalStates: [{ goal: 'G-01', state: 'D', target: '2027-06-30' }, { goal: 'G-01', state: 'E', target: '2027-06-30' }],
+    milestones: [{ id: 'M-1', goal: 'G-01', title: 'One', due: '2027-05-01' }, { id: 'M-2', goal: 'G-01', title: 'Two', due: '2027-12-01' }],
+    tasks: [
+      T('T-1', 'M-1', 'A', 'Done', '2027-04-01', { doneOn: '2027-04-01' }),
+      T('T-2', 'M-1', 'B', 'Delayed', '2027-05-01', { revisedDue: '2027-05-20' }),
+      T('T-3', 'M-2', 'A', 'Not started', '2027-12-01'), T('T-4', 'M-2', 'B', 'Not started', '2027-12-01'), T('T-5', 'M-2', 'C', 'Not started', '2027-12-01'),
+      T('T-6', 'M-1', 'D', 'Done', '2027-04-10', { doneOn: '2027-04-10' }), T('T-7', 'M-2', 'D', 'Done', '2027-04-15', { doneOn: '2027-04-15' }),
+      T('T-8', 'M-2', 'E', 'Not started', '2027-06-15')
+    ], people: [] };
+  const s = L.compute(d, '2027-04-20'), gg = s.goals[0], bs = gg.byState;
+  assert.strictEqual(s.milestones.find(m => m.id === 'M-1').late, true, 'step 1 runs past its date because of B');
+  assert.strictEqual(bs.B.health, 'At risk', 'the late step counts for the state still working in it');
+  assert.strictEqual(bs.A.health, 'On track', 'a state that finished the late step is not held back by it');
+  assert.strictEqual(bs.C.health, 'On track', 'a step not needed in a state is ignored there');
+  assert.strictEqual(bs.D.health, 'On track', 'a state with all its work done is finished');
+  assert.strictEqual(bs.E.health, 'On track', 'a state with its own target is forecast from its own work');
+  assert.strictEqual(bs.E.plannedFinish, '2027-06-15'); assert.strictEqual(bs.E.daysToSpare, 15);
+  assert.strictEqual(gg.health, 'At risk', 'the goal is as bad as its worst state');
+  // finished, even when the state's target has passed
+  const s2 = L.compute(d, '2027-07-05');
+  assert.strictEqual(s2.goals[0].byState.D.health, 'On track');
+  assert.strictEqual(s2.goals[0].byState.E.health, 'Off track', 'open work past its own target');
+}
 console.log('logic: all checks pass');

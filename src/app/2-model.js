@@ -129,7 +129,9 @@ function problems(g, p) {
     const m = x.m; if (x.done || !m.late || hit[m.id]) return;
     const S0 = '<b>Step ' + (k + 1) + ', ' + esc(m.title) + '</b>', past = m.due && dn(m.due) < 0;
     const html = past ? S0 + ' was due ' + fds(m.due) + (x.tasks.length ? ' and is <em class="xl">' + plural(-dn(m.due), 'day') + ' late</em>.' : ' and has no tasks yet.') : S0 + ' is due ' + fds(m.due) + ', but its work runs to ' + fds(m.forecast) + '.';
-    const lanes = p.lanes.filter(s => p.applies(x, s));
+    // only the places still working in that step (or every place, when the step has no tasks yet)
+    const lanes = p.lanes.filter(s => p.applies(x, s) && (!x.tasks.length || x.tasks.some(t => !t.done && inLane(t, s))));
+    if (!lanes.length) return;
     out.push({ rank: 7e5 + (past ? -dn(m.due) : 0), html, lanes, words: past ? 'step late' : 'step runs late', tone: worst(lanes.map(s => p.sh[s] || 'ok')), step: k });
   });
   out.sort((a, b) => b.rank - a.rank);

@@ -104,17 +104,31 @@ var GoalLogic = (function () {
       return c;
     });
 
-    // How one goal (or one state of it) stands against a target date
-    function stats(gt, gm, target, active) {
+    // One state's view of a step: only that state's own work in it counts.
+    // null when the step is finished in that state, or not needed there (it holds only other states' work).
+    // A step with no tasks at all still counts: it can be late, but has no work to forecast from.
+    function stepInState(m, gt) {
+      var mine = gt.filter(function (t) { return t.milestone === m.id; });
+      if (!mine.length) return m.total ? null : { id: m.id, due: m.due, done: false, late: m.late, forecast: '' };
+      var open = mine.filter(function (t) { return !t.done; });
+      if (!open.length) return null;
+      var f = maxDate(open.map(deadline));
+      return { id: m.id, due: m.due, done: false, forecast: f, late: !!m.due && (f > m.due || diff(today, m.due) > 0) };
+    }
+
+    // How one goal (or one state of it, when byState) stands against a target date
+    function stats(gt, gm, target, active, byState) {
       gt = gt.filter(function (t) { return !t.cancelled; });
       var o = {}, open = gt.filter(function (t) { return !t.done; });
       o.total = gt.length; o.doneCount = gt.length - open.length;
       o.pct = gt.length ? Math.round(o.doneCount / gt.length * 100) : 0;
       o.progress = o.doneCount + ' of ' + o.total + ' tasks done';
       o.milestonesTotal = gm.length; o.milestonesDone = gm.filter(function (m) { return m.done; }).length;
+      if (byState) gm = gm.map(function (m) { return stepInState(m, gt); }).filter(Boolean);
+      var finished = !!byState && gt.length > 0 && !open.length && !gm.length; // a state with all its work done
       o.target = target || '';
       o.daysLeft = target ? diff(target, today) : null;
-      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) { return m.forecast; });
+      var openMs = gm.filter(function (m) { return !m.done; }).map(function (m) { return m.forecast; }).filter(Boolean);
       o.plannedFinish = (open.length || openMs.length) ? maxDate(open.map(deadline).concat(openMs)) : maxDate(gt.map(function (t) { return t.doneOn || deadline(t); }));
       o.daysToSpare = (target && o.plannedFinish) ? diff(target, o.plannedFinish) : null;
       // Holding things up: the open task in the worst trouble. Blocked and sent back count most.
@@ -131,8 +145,9 @@ var GoalLogic = (function () {
       // an approval left waiting longer than the setting (3 days) puts the goal at risk too, even before its due date
       var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back' || waitedTooLong(t); }) || gm.some(function (m) { return m.late; });
       if (!active) o.health = '';
+      else if (finished) o.health = 'On track';
       else if (o.daysToSpare !== null && o.daysToSpare < 0) o.health = 'Off track';
-      else if (target && diff(today, target) > 0 && (open.length || openMs.length || !gt.length)) o.health = 'Off track';
+      else if (target && diff(today, target) > 0 && (open.length || gm.some(function (m) { return !m.done; }) || !gt.length)) o.health = 'Off track';
       else if (trouble) o.health = 'At risk';
       else o.health = 'On track';
       // Next step: the earliest open deadline, critical path first on a tie
@@ -183,7 +198,7 @@ var GoalLogic = (function () {
       // each state against its own date; the goal is as bad as its worst state
       c.byState = {};
       c.states.forEach(function (s) {
-        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active);
+        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active, true);
         o.state = s; c.byState[s] = o;
         if (active && HEALTH_RANK[o.health] < HEALTH_RANK[c.health]) c.health = o.health;
       });
@@ -211,7 +226,7 @@ var GoalLogic = (function () {
     }
     if (t.status === 'Sent back') return { rank: 0, badge: 'Sent back', tone: 'red', why: t.delayReason || 'Approval sent back' };
     var waiting = t.type === 'Approval' && t.status === 'Waiting' && t.statusDays !== null ? 'Waiting on ' + (t.owner || 'the approver') + ' for ' + days(t.statusDays) : '';
-    if (t.overdueBy > 0) return { rank: 1, badge: days(t.overdueBy) + ' late', tone: 'amber', why: waiting ? waiting + ', ' + days(t.overdueBy) + ' past due' : 'Overdue by ' + days(t.overdueBy) };
+    if (t.overdueBy > 0) return { rank: 1, badge: days(t.overdueBy) + ' late', tone: 'amber', why: waiting ? waiting + ', ' + days(t.overdueBy) + ' past due' : 'Late by ' + days(t.overdueBy) };
     if (t.status === 'Delayed') return { rank: 2, badge: 'Delayed', tone: 'amber', why: (t.delayedBy > 0 ? 'Delayed by ' + days(t.delayedBy) : t.revisedDue ? 'Moved to ' + nice(t.revisedDue) + ' (+' + days(diff(t.revisedDue, t.due)) + ')' : 'Delayed') + (t.delayReason ? ': ' + t.delayReason : '') };
     if (waiting && t.statusDays > approvalWait) return { rank: 3, badge: 'Waiting ' + days(t.statusDays), tone: 'violet', why: waiting };
     if (t.pending === 'Due soon') return { rank: 4, badge: t.daysLeft === 0 ? 'Due today' : t.daysLeft === 1 ? 'Due tomorrow' : 'Due in ' + days(t.daysLeft), tone: 'blue', why: '' };
@@ -221,7 +236,7 @@ var GoalLogic = (function () {
     if (t.done) return t.delayedBy > 0 ? 'Finished ' + days(t.delayedBy) + ' late' : '';
     if (t.status === 'Blocked') return 'Blocked' + (t.statusDays ? ' for ' + days(t.statusDays) : '');
     if (t.status === 'Sent back') return 'Sent back' + (t.statusDays ? ' ' + days(t.statusDays) + ' ago' : '');
-    if (t.overdueBy > 0) return days(t.overdueBy) + ' overdue';
+    if (t.overdueBy > 0) return days(t.overdueBy) + ' late';
     if (t.revisedDue && t.due && t.revisedDue > t.due) return 'Re-planned +' + days(diff(t.revisedDue, t.due));
     if (t.delayedBy > 0) return 'Delayed by ' + days(t.delayedBy);
     return '';

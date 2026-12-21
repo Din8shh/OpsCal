@@ -42,10 +42,16 @@ function cell10(g, p, s, k) {
       : isAppr(t) && t.status === 'Waiting' ? 'waiting <em class="xw">' + plural(t.statusDays || 0, 'day') + '</em>' : esc(lc(top.s.txt));
     return { c: 'now ' + tn, h: SHP(tn, 8) + '<span>' + (isAppr(t) ? 'Approval ' : 'Task ') + w + '</span>' };
   }
+  // the step's own date has passed with this state's work still open: say that first
+  if (open.length && x.m.due && dn(x.m.due) < 0) { const tn = sh === 'ok' ? 'warn' : sh; return { c: 'now ' + tn, h: SHP(tn, 8) + '<span>Step <em class="xl">' + plural(-dn(x.m.due), 'day') + ' late</em></span>' }; }
   let w;
   const free = open.filter(o => !o.s.wait);
   if (!open.length) w = 'All done';
-  else if (!free.length) w = 'Waits on ' + lc(waitWords(waitList(open[0].t)));
+  else if (!free.length) {
+    // waiting is grey words, short: the full sentence is in the task list below
+    const wl = waitList(open[0].t), ks = uniq(wl.map(t => p.info.findIndex(y => y.m.id === t.milestone))).filter(i => i >= 0 && i !== k);
+    return { c: 'now up', h: '<span>' + (wl.length && wl.every(t => isAppr(t)) ? 'Waits on approval' : ks.length === 1 ? 'Waits on step ' + (ks[0] + 1) : wl.length > 1 ? 'Waits on ' + plural(wl.length, 'task') : 'Waits on a task') + '</span>' };
+  }
   else if (x.start > S.today && free.every(o => o.t.status === 'Not started')) w = 'Starts ' + fds(x.start);
   else {
     const md = Math.min.apply(null, free.map(o => o.d)), at = free.filter(o => o.d === md), kind = at.every(o => isAppr(o.t)) ? 'approval' : 'task';
@@ -86,6 +92,8 @@ function grid10(g, p, o) {
   });
   return h + '</tbody></table></div></section>';
 }
+// the grid only while each step column keeps about 96 px; narrower than that, the state blocks below
+const gridFits = (p, cw) => ((cw || mainW()) - (innerWidth <= 860 ? 226 : 286)) / Math.max(1, NS(p)) >= 96;
 // the phone: the steps as a list you can tap, then each state with its own short path, the cell it is in, and its sentence
 function gridPhone10(g, p, o) {
   o = o || {};
@@ -169,7 +177,7 @@ function viewGoal() {
   if (G0.sstep != null && G0.sstep >= NS(p)) G0.sstep = null;
   let body = '';
   if (tab === 'steps') {
-    body = (ph ? gridPhone10(g, p) : grid10(g, p)) +
+    body = (ph || !gridFits(p) ? gridPhone10(g, p) : grid10(g, p)) +
       (G0.edit ? '<div class="card edbar"><button class="btn sm" type="button" data-act="addms" data-goal="' + esc(g.id) + '">+ Add step</button><button class="btn sm" type="button" data-act="addchain" data-goal="' + esc(g.id) + '">+ Approval chain</button><button class="btn sm" type="button" data-act="editgoal" data-id="' + esc(g.id) + '">Edit goal, targets and status</button><span class="edn">Steps run in date order. Change a step\'s date to move it.</span></div>' : '') +
       tasks10(g, p);
   } else if (tab === 'timeline') {
@@ -244,7 +252,12 @@ function stateLines(g, p, w, o) {
     });
     tr += lateBar(w, late, mid + h / 2 + 3);
     const tg = s && g.stateTargets && g.stateTargets[s];
-    if (tg && tg !== g.target) { const x = X(w, tg); if (x <= w.U) tr += '<span class="h-flag num" style="left:' + (Math.max(x, end) + 6).toFixed(1) + 'px;top:' + (mid - 6) + 'px">' + FLAG + fmt(tg) + '</span>'; }
+    if (tg && tg !== g.target) {
+      // the state's own target: after its line; near the right edge the label sits above the line, ending at the flag
+      const x = X(w, tg), lb = fmt(tg), fw = tw(lb, 12, 400) + 16, l = Math.max(x, end) + 6;
+      if (x <= w.U) tr += l + fw <= w.W - 6 ? '<span class="h-flag num" style="left:' + l.toFixed(1) + 'px;top:' + (mid - 6) + 'px">' + FLAG + lb + '</span>'
+        : '<span class="h-flag num" style="left:' + Math.min(x + 8, w.W - 6).toFixed(1) + 'px;top:' + Math.max(0, mid - h / 2 - 15) + 'px;transform:translate(-100%,-1px)">' + lb + FLAG + '</span>';
+    }
     const lab = o.label === 'code' ? (s ? code(s) : 'Goal') : placeName(s), multi = p.lanes.length > 1;
     const attrs = o.rv || !multi ? '' : ' data-sl="' + esc(s) + '" role="button" tabindex="0" aria-label="' + esc(placeName(s) + ', ' + HL[sh][0]) + '" aria-pressed="' + (o.sel === s) + '"';
     return '<div class="h-sl' + (multi && o.sel === s ? ' sel' : '') + '" style="--lh:' + lh + 'px"' + attrs + '><div class="h-sn" title="' + esc(placeName(s)) + '">' + SHP(sh, 9) + '<span>' + esc(lab) + '</span></div><div class="h-tr">' + tr + '</div></div>';
@@ -252,7 +265,9 @@ function stateLines(g, p, w, o) {
 }
 function goalCanvas(g, cw, o) {
   o = o || {}; const p = PI(g), ph = cw < 640;
-  const lw = ph ? 64 : cw < 800 ? 150 : cw < 1100 ? 190 : 220, W = cw - lw - 2, n = p.lanes.length, lh = ph ? 52 : (n > 6 ? 52 : 68);
+  // the name column fits the longest place name (up to 40 px more than the base width), then wraps to two lines
+  const lw0 = ph ? 64 : cw < 800 ? 150 : cw < 1100 ? 190 : 220, nmW = ph ? 0 : Math.max.apply(null, p.lanes.map(s => tw(placeName(s), cw < 860 ? 14 : 15, 500)).concat(0));
+  const lw = ph ? lw0 : Math.max(lw0, Math.min(lw0 + 40, Math.ceil(nmW + 46))), W = cw - lw - 2, n = p.lanes.length, lh = ph ? 52 : (n > 6 ? 52 : 68);
   const tgt = g.target || p.info.map(x => x.end).sort().pop() || L.addDays(S.today, 30);
   const g0 = [g.start, p.info[0] && p.info[0].start].filter(Boolean).sort()[0] || S.today;
   let wsI = L.addDays(g0, -4), weI = L.addDays(tgt, 6);
@@ -261,20 +276,25 @@ function goalCanvas(g, cw, o) {
   if (S.today < wsI) wsI = L.addDays(S.today, -4); if (S.today > weI) weI = L.addDays(S.today, 6);
   if (L.diff(weI, wsI) < 21) weI = L.addDays(wsI, 21);
   const w = { ws: msOf0(wsI), we: msOf0(weI), U: W - 24, W, range: L.diff(weI, wsI) }, xs = d => X(w, d);
-  const HH = ph ? 100 : 112;
+  // the current step's name: on the phone a long one takes two lines and the head grows; on wider screens it slides left to stay whole
+  const cx = p.info[p.cur] && !p.info[p.cur].done ? p.info[p.cur] : null, ext = ph && cx && tw((p.cur + 1) + ' · ' + cx.m.title, 14, 600) > W - 12 ? 19 : 0;
+  const HH = (ph ? 100 : 112) + ext;
   let cols = '', heads = '';
   const roomOf = (x, k) => (k === p.info.length - 1 ? W - xs(x.start) - 8 : xs(x.end) - xs(x.start)) - 12;
   // if any step's name can't fit its column, number every step (names stay where they fit)
   const numd = !ph && p.info.some((x, k) => !(x.done && xs(x.end) - xs(x.start) < 8) && !(k === p.cur && !x.done) && roomOf(x, k) <= tw(x.m.title, 14, 600));
   p.info.forEach((x, k) => {
     const a = xs(x.start), b = xs(x.end), cur = k === p.cur && !x.done;
-    if (x.done && b - a < 8) { heads += '<span class="g-mh dn" style="left:' + (a - 14).toFixed(1) + 'px;top:' + (ph ? 48 : 52) + 'px" title="' + esc(x.m.title) + ': done" aria-label="' + esc(x.m.title) + ', done">' + TICK + '</span>'; return; }
+    if (x.done && b - a < 8) { heads += '<span class="g-mh dn" style="left:' + (a - 14).toFixed(1) + 'px;top:' + (ph ? 48 + ext : 52) + 'px" title="' + esc(x.m.title) + ': done" aria-label="' + esc(x.m.title) + ', done">' + TICK + '</span>'; return; }
     cols += (cur ? '<i class="g-colh" style="left:' + a.toFixed(1) + 'px;width:' + Math.max(2, b - a).toFixed(1) + 'px"></i>' : '') + '<i class="g-colb" style="left:' + a.toFixed(1) + 'px"></i>';
     const nm = x.m.title, dts = fmt(x.start) + ' – ' + fmt(x.end);
     if (ph) {
-      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:48px" title="' + esc(nm) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
-      if (cur) heads += '<span class="g-mh cur" style="left:0;top:10px"><b>' + (k + 1) + ' · ' + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
-    } else if (cur) heads += '<span class="g-mh cur" style="left:' + (a + 8).toFixed(1) + 'px;top:8px"><b>' + (numd ? (k + 1) + ' · ' : '') + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
+      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:' + (48 + ext) + 'px" title="' + esc(nm) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
+      if (cur) heads += '<span class="g-mh cur' + (ext ? ' w2' : '') + '" style="left:0;top:10px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + (k + 1) + ' · ' + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
+    } else if (cur) {
+      const lab = (numd ? (k + 1) + ' · ' : '') + nm, wd = Math.max(tw(lab, 14, 600), tw(dts + ' · now', 12, 400)), l = Math.max(0, Math.min(a + 8, W - 8 - wd));
+      heads += '<span class="g-mh cur" style="left:' + l.toFixed(1) + 'px;top:8px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + esc(lab) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
+    }
     else {
       const room = roomOf(x, k), lab = (numd ? (x.done ? '✓' : k + 1) + ' · ' : '') + nm;
       if (room > tw(lab, 14, 600)) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px"><b>' + esc(lab) + '</b><span class="num">' + (x.done ? 'Done' : dts) + '</span></span>';
@@ -312,7 +332,7 @@ function tray10(g, p, s) {
 
 // ================================================================ Goals: every goal, by status
 function pageHead(label, parts, right) {
-  return '<div class="pgh"><div><p class="date">' + label + '</p><h1>' + parts.map(x => { const n = x[0], l = x[1], t = x[2], k = x[3];
+  return '<div class="pgh"><div><p class="date">' + label + '</p><h1 class="hrow">' + parts.map(x => { const n = x[0], l = x[1], t = x[2], k = x[3];
     return n ? (k ? '<button class="hk ' + (t || '') + '" type="button" ' + k + '>' + n + ' ' + l + '</button>' : '<span class="' + (t || '') + '">' + n + ' ' + l + '</span>') : '<span class="z">' + (x[4] || '0 ' + l) + '</span>'; }).join('<i aria-hidden="true">·</i>') + '</h1></div>' + (right || '') + '</div>';
 }
 const selectF = (id, label, opts, val) => '<label class="tbf"><span>' + label + '</span><select id="' + id + '">' + opts.map(o => { const v = Array.isArray(o) ? o[0] : o, l = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select></label>';

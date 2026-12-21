@@ -84,7 +84,7 @@ function editGoal(id) {
   stKey = null; delete form.dataset.ok2;
   const raw = S.base.goals.find(x => x.id === id) || {};
   openDialog({ title: 'Edit goal', body: F('Goal', inText('title', g.title)) + F('Done means', inText('doneMeans', g.doneMeans), 'one line everyone can agree on') + linkField(g.link, 'goal') +
-    '<div class="row2">' + F('Start date', inDate('start', raw.start || ''), 'the outer ring counts time from here') + F('Target date', inDate('target', g.target)) + '</div>' +
+    '<div class="row2">' + F('Start date', inDate('start', raw.start || ''), 'when work on the goal began') + F('Target date', inDate('target', g.target)) + '</div>' +
     '<div class="row2">' + ownerBlock('Goal owner', g.owner) + F('Area', inSelect('area', s.areas, g.area, 'No area')) + '</div>' +
     '<div class="row2">' + F('Priority', inSelect('priority', L.PRIORITIES, g.priority)) + F('Status', inSelect('state', [['Active', 'Active'], ['Achieved', 'Achieved'], ['On hold', 'On hold'], ['Dropped', 'Dropped']], g.state)) + '</div>' +
     goalStatesBlock(g) + '<div class="warns"></div>',
@@ -113,7 +113,7 @@ function msForm(o) {
   const g = M.g[o.goal], m = o.id ? M.m[o.id] : null;
   const goalPick = !o.goal ? F('Goal', inSelect('goal', goalOptions(), '', 'Pick a goal')) : '';
   openDialog({ title: m ? 'Edit step' : o.before ? 'Add a step before' : 'Add a step', intro: o.before ? 'This step has to be reached before <b>' + esc(o.before.title) + '</b> (' + esc(fmtL(o.before.due)) + ').' : m ? '' : 'A numbered step on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '. Steps run in date order, so its date sets its number.',
-    body: goalPick + F('Step', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'milestone') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
+    body: goalPick + F('Step', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'step') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
     ok: m ? 'Save' : 'Add step',
     left: m ? '<button type="button" class="btn ghost danger" data-act="delms" data-ms="' + esc(m.id) + '">' + icon('trash', 15) + 'Delete</button>' : '',
     onInput: () => {
@@ -187,7 +187,7 @@ function taskForm(o) {
     linkField(t ? t.link : '', type === 'Approval' ? 'approval' : 'task') +
     F('Notes', '<textarea name="remarks" placeholder="Anything the owner should know">' + esc(t ? t.remarks : '') + '</textarea>', 'optional') + '<div class="warns"></div>';
   let lastGoal = gid; repKey = null;
-  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a step before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
+  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a task before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
     intro: o.before ? '<b>' + esc(o.before.title) + '</b> will wait for this step. Its due date is set just before that one starts.' : t ? (t.revisedDue ? 'To move the date, set the status to Delayed. The first planned date is kept so delays stay visible.' : '') : 'One piece of work, one owner, one due date.',
     body, ok: t ? 'Save changes' : o.before ? 'Add step' : type === 'Approval' ? 'Add approval' : 'Add task',
     onInput: () => {

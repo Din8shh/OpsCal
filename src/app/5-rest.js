@@ -268,7 +268,7 @@ function drawReview() {
   } else {
     const g = gs[k - 1], p = PI(g);
     body = '<p class="date">Goal ' + k + ' of ' + gs.length + '</p><section class="card b10s rvm' + (ph ? ' phn' : '') + '">' + (ph ? pband10(g, { rv: 1 }) : band10(g, { rv: 1, big: 1 })) + '</section>' +
-      '<div class="rvg10">' + (ph ? gridPhone10(g, p, { rv: 1 }) : grid10(g, p, { rv: 1 })) + '</div>' + (g.doneMeans ? '<p class="m rvn">Done means: ' + esc(g.doneMeans) + '</p>' : '');
+      '<div class="rvg10">' + (ph || !gridFits(p, Math.min(innerWidth - 48, 1500)) ? gridPhone10(g, p, { rv: 1 }) : grid10(g, p, { rv: 1 })) + '</div>' + (g.doneMeans ? '<p class="m rvn">Done means: ' + esc(g.doneMeans) + '</p>' : '');
   }
   el.innerHTML = '<div class="rv" role="dialog" aria-modal="true" aria-label="Review"><div class="rvb"><b>Review</b><span class="num">' + (k + 1) + ' / ' + n + '</span><span class="sp"></span><button class="btn" type="button" data-rv="-1"' + (k ? '' : ' disabled') + '>‹ Back</button><button class="btn pri" type="button" data-rv="1"' + (k < n - 1 ? '' : ' disabled') + '>Next ›</button><button class="btn" type="button" data-close="review">Exit</button></div><div class="rvs" tabindex="-1">' + body + '</div></div>';
   const f = $('#review .rvs'); if (f) { f.scrollTop = 0; f.focus({ preventScroll: true }); }
@@ -302,6 +302,8 @@ document.addEventListener('click', e => {
   const d = c.dataset;
   if (!c.closest('#pop') && !d.menu) closePop();
   if (S.g && S.g.menu && !c.closest('.amw')) S.g.menu = false;
+  // picking an item closes the + Add menu at once, so one click opens it again later
+  if (S.g && S.g.menu && c.closest('.am')) { S.g.menu = false; const am = $('.am'), b = $('[data-gmenu]'); if (am) am.remove(); if (b) b.setAttribute('aria-expanded', 'false'); }
   if (d.skipto) { e.preventDefault(); $('#app').focus(); return; }
   if (d.pi !== undefined) { palGo(+d.pi); return; }
   if (d.palx) { closePalette(); return; }

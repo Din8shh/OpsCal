@@ -56,7 +56,7 @@ assert.strictEqual(c.goals[0].health, 'At risk', 'overdue work inside');
 // Sheet auto columns written
 const gHead = sheets.Goals.data[0], gRow = sheets.Goals.data[1];
 assert.strictEqual(gRow[gHead.indexOf('Health')], 'At risk');
-assert.strictEqual(gRow[gHead.indexOf('Holding things up')], 'Get vendor quotes (19 days overdue)');
+assert.strictEqual(gRow[gHead.indexOf('Holding things up')], 'Get vendor quotes (19 days late)');
 const tHead = sheets.Tasks.data[0], tRow = sheets.Tasks.data.find(x => x[0] === appr);
 assert.strictEqual(tRow[tHead.indexOf('Needs attention')], '4 days late');
 assert.strictEqual(tRow[tHead.indexOf('Type')], 'Approval');
