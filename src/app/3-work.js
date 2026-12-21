@@ -13,7 +13,7 @@ function viewWork() {
   if (w.q) { const q = w.q.toLowerCase(); rows = rows.filter(x => (x.t.title + ' ' + x.t.owner + ' ' + (M.g[x.t.goal] || {}).title + ' ' + x.t.team + ' ' + (x.t.states || []).join(' ')).toLowerCase().indexOf(q) >= 0); }
   rows.sort(seg === 'done' ? (a, b) => (b.t.doneOn || '').localeCompare(a.t.doneOn || '') : (a, b) => RANK[b.s.tone] - RANK[a.s.tone] || a.d - b.d);
   const who = uniq(R.open.map(x => x.t.owner).concat(w.person ? [w.person] : [])).sort();
-  const used = uniq([].concat.apply([], D.goals.filter(g => g.state === 'Active').map(g => g.states || []))), states = allStates().filter(x => used.indexOf(x) >= 0);
+  const used = uniq([].concat.apply([], D.goals.filter(g => g.state === 'Active').map(g => (g.states || []).concat(g.otherStates || [])))), states = allStates().filter(x => used.indexOf(x) >= 0);
   const head = pageHead('Work', [[R.na.length, 'need action', '', 'data-wseg="na"', 'Nothing needs action'], [R.week.length, 'due this week', 'warn', 'data-wseg="week"', 'Nothing due this week'], [R.open.length, 'open', '', 'data-wseg="open"']],
     '<div class="acts"><button class="btn sm" type="button" data-act="addchain">+ Approval chain</button><button class="btn pri sm" type="button" data-act="addtask">+ Add task</button></div>');
   if (!R.all.length) return head + '<section class="card fr"><h2>Nothing to do yet</h2><p>Work shows every open task across your goals once a goal has tasks.</p><div class="acts left"><button class="btn pri" type="button" data-act="plan">Plan a goal</button><a class="btn" href="#goals">Open a goal</a></div></section>';
@@ -25,7 +25,7 @@ function viewWork() {
       const t = x.t, g = M.g[t.goal], st = x.s.txt === 'Not started' ? '' : x.s.txt, done = t.done;
       return '<div class="wr" data-row="' + esc(t.id) + '"><div class="wt">' + (st ? '<span class="s ' + x.s.tone + '">' + esc(st) + '</span>' : '') + '<button class="wn" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m">' + esc(where(t, true)) + stagM(t) + '</span></div>' +
         '<div class="wo">' + (t.owner ? avatar(t.owner, 30) : '') + '<span>' + esc(t.owner || 'No owner') + '<small>' + esc(t.team || '') + '</small></span></div><div class="wd num">' + (done ? 'done ' + fmt(t.doneOn) : t.currentDeadline ? fmt(t.currentDeadline) : '–') + '</div>' +
-        (done ? '<span></span>' : '<span class="wb">' + (x.s.wait ? '' : doneBtn(t)) + (t.owner ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
+        (done ? '<span></span>' : '<span class="wb">' + (x.s.wait || cantStart(t) ? '' : doneBtn(t)) + (t.owner && !cantStart(t) ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
     }).join('') + (rows.length > shown.length ? '<div class="seeall pad"><span class="m">' + (rows.length - shown.length) + ' more</span><button class="btn sm" type="button" data-act="workall">Show all ' + rows.length + '</button></div>' : '')
       : '<p class="clear pad">Nothing here' + (w.person ? ' for ' + esc(w.person) : '') + (w.state ? ' in ' + esc(w.state) : '') + (w.q ? ' matching "' + esc(w.q) + '"' : '') + '.</p>') + '</section>';
 }
@@ -33,7 +33,7 @@ function viewWork() {
 // ================================================================ People: who is carrying what
 function viewPeople() {
   const teams = teamOrder(), ppl = S.base.people;
-  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => ({ t, s: ts(t) }));
+  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => { const s = ts(t); return { t, s: cantStart(t) && s.tone === 'bad' ? Object.assign({}, s, { tone: 'warn' }) : s }; }); // late work that cannot start yet is not its owner's lateness
   const live = ppl.filter(p => p.active !== false), lateTeams = uniq(live.filter(p => openOf(p.person).some(x => x.s.tone === 'bad')).map(p => p.team));
   const head = pageHead('People', [[live.length, live.length === 1 ? 'person' : 'people'], [lateTeams.length, lateTeams.length === 1 ? 'team has late work' : 'teams have late work', 'bad', '', 'No late work']],
     '<div class="acts"><button class="btn sm" type="button" data-addteam="1">Add a team</button><button class="btn pri sm" type="button" data-addperson="">Add person</button></div>');

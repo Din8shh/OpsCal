@@ -565,6 +565,10 @@ var GoalLogic = (function () {
       if (c.states.length) c.target = maxDate(c.states.map(function (s) { return c.stateTargets[s]; })) || g.target;
       var gt = tasks.filter(function (t) { return t.goal === g.id; });
       var gm = milestones.filter(function (m) { return m.goal === g.id; });
+      // a task or step for a place that is not one of the goal's states (only from a hand edit of the Sheet) gets its own lane,
+      // so its work is seen and counted instead of being folded into the goal's states
+      c.otherStates = [];
+      if (c.states.length) gt.concat(gm).forEach(function (x) { if (x.cancelled) return; (x.statesEff || []).forEach(function (s) { if (c.states.indexOf(s) < 0 && c.otherStates.indexOf(s) < 0) c.otherStates.push(s); }); });
       // When the goal's clock started: its start date (the day it was planned), or its first task if that is earlier
       c.start = [g.start].concat(gt.map(function (t) { return t.start || t.due; })).filter(Boolean).sort()[0] || '';
 
@@ -588,8 +592,8 @@ var GoalLogic = (function () {
       for (var k in all) c[k] = all[k];
       // each state against its own date; the goal is as bad as its worst state
       c.byState = {};
-      c.states.forEach(function (s) {
-        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s], active, true);
+      c.states.concat(c.otherStates).forEach(function (s) {
+        var o = stats(gt.filter(function (t) { return t.statesEff.indexOf(s) >= 0; }), gm.filter(function (m) { return m.statesEff.indexOf(s) >= 0; }), c.stateTargets[s] || c.target, active, true);
         o.state = s; c.byState[s] = o;
         if (active && HEALTH_RANK[o.health] < HEALTH_RANK[c.health]) c.health = o.health;
       });

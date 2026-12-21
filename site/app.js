@@ -249,7 +249,7 @@ const apprWait = () => Number((D.settings || {}).approvalWaitDays) || 3;
 
 let PM = {};
 // The places a goal runs in. A goal with no states listed is one place.
-const lanesOf = g => g.states && g.states.length ? g.states.slice() : [''];
+const lanesOf = g => g.states && g.states.length ? g.states.concat(g.otherStates || []) : ['']; // the goal's states, then any other place its work names
 const inLane = (t, s) => !s || (t.statesEff || []).indexOf(s) >= 0;
 const stepsOf = gid => D.milestones.filter(m => m.goal === gid).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : (a.id < b.id ? -1 : 1));
 const laneTarget = (g, s) => (s && g.stateTargets && g.stateTargets[s]) || g.target;
@@ -268,7 +268,9 @@ function prep(g) {
     const o = { m, tasks, done, start: prev < end ? prev : end, end, hasDate: !!(m.due || dues.length) };
     prev = end; return o;
   });
-  const applies = (x, s) => !s || !(x.m.statesEff || []).length || x.m.statesEff.indexOf(s) >= 0;
+  // a place outside the goal's states (see logic.js otherStates) only takes part in the steps that name it or hold its tasks
+  const other = s => (g.otherStates || []).indexOf(s) >= 0;
+  const applies = (x, s) => !s || (other(s) ? (x.m.statesEff || []).indexOf(s) >= 0 || x.tasks.some(t => inLane(t, s)) : !(x.m.statesEff || []).length || x.m.statesEff.indexOf(s) >= 0);
   const pos = {}, sh = {};
   lanes.forEach(s => {
     const i = info.findIndex(x => applies(x, s) && (x.tasks.length === 0 || x.tasks.some(t => !t.done && inLane(t, s))));
@@ -294,6 +296,8 @@ function look10(g, p, k) {
 
 // ---- task words: status in plain words and a tone. Anything due within 3 days is amber; waiting on others is not "due".
 const waitList = t => (t.waitingOn || []).map(id => M.t[id] || { title: 'a confidential task', hidden: true });
+// cannot start until other open work is done: no Nudge or Mark done for it, and its owner is not counted late for it
+const cantStart = t => !t.done && !t.cancelled && waitList(t).length > 0;
 const waitWords = w => w.length === 1 ? (w[0].hidden ? w[0].title : short(w[0].title)) : plural(w.length, w.every(x => isAppr(x)) ? 'approval' : 'task');
 function ts(t) {
   if (t.cancelled) return { txt: 'Cancelled', tone: 'mute' };
@@ -351,6 +355,9 @@ function problems(g, p) {
     if (t.milestone) hit[t.milestone] = 1;
     out.push({ rank, html, lanes: w.lanes, t, words, tone: worst(w.lanes.map(s => p.sh[s] || 'ok')) });
   });
+  // an item that cannot start until an item already written is done gets no sentence: that sentence's "It holds up" covers it
+  const held = {}; out.forEach(x => heldBy(x.t).forEach(y => { held[y.id] = 1; }));
+  for (let i = out.length - 1; i >= 0; i--) if (held[out[i].t.id]) out.splice(i, 1);
   // a step that is late with no late task inside says so too, so "At risk" always has a reason
   p.info.forEach((x, k) => {
     const m = x.m; if (x.done || !m.late || hit[m.id]) return;
@@ -362,7 +369,10 @@ function problems(g, p) {
     out.push({ rank: 7e5 + (past ? -dn(m.due) : 0), html, lanes, words: past ? 'step late' : 'step runs late', tone: worst(lanes.map(s => p.sh[s] || 'ok')), step: k });
   });
   out.sort((a, b) => b.rank - a.rank);
-  return out;
+  // one sentence per troubled place first, worst first; a second one for the same place only after every place has one
+  const seen = {}, first = [], rest = [];
+  out.forEach(x => { if (x.lanes.some(s => !seen[s])) { x.lanes.forEach(s => { seen[s] = 1; }); first.push(x); } else rest.push(x); });
+  return first.concat(rest);
 }
 const SHP = (h, s) => {
   s = s || 8; const a = 'class="shp hs ' + h + '" aria-hidden="true"';
@@ -416,7 +426,7 @@ function where(t, withGoal) {
 const actGoal = g => g && g.state === 'Active';
 function kinds(t, s) {
   const k = [], d = t.daysLeft === null ? 999 : t.daysLeft;
-  if (s.tone === 'bad') k.push('late');
+  if (s.tone === 'bad' && !cantStart(t)) k.push('late');
   if (s.tone !== 'bad' && !s.wait && d <= 3) k.push('soon');
   if (isAppr(t) && (t.status === 'Waiting' || waitList(t).some(x => isAppr(x)))) k.push('appr');
   return k;
@@ -427,7 +437,7 @@ function actionItems(kind, gid) {
     if (t.done || t.cancelled || !actGoal(M.g[t.goal]) || (gid && t.goal !== gid)) return;
     const s = ts(t), d = t.daysLeft === null ? 999 : t.daysLeft;
     if (kind) { if (kinds(t, s).indexOf(kind) >= 0) out.push({ t, s, d }); return; }
-    if (s.wait) return;
+    if (s.wait || cantStart(t)) return; // shown as "Holding up" under the item it waits on
     if (s.tone === 'bad' || d <= 3 || troubled(t)) out.push({ t, s, d });
   });
   return out;
@@ -678,12 +688,12 @@ function needsHtml() {
   const sub = x => esc(where(x.t, true)) + stagM(x.t);
   const CAP = 8, rest = list.slice(CAP), more = rest.reduce((n, x) => n + x.a.length, 0), total = list.reduce((n, x) => n + x.a.length, 0);
   return list.slice(0, CAP).map(P0 => {
-    const a = P0.a, nud = P0.who !== 'No owner' ? nudgeBtn(P0.who, 'Nudge ' + P0.who) : '';
+    const a = P0.a, nud = P0.who !== 'No owner' && a.some(x => !cantStart(x.t)) ? nudgeBtn(P0.who, 'Nudge ' + P0.who) : '', dnB = t => cantStart(t) ? '' : doneBtn(t);
     if (a.length === 1) { const x = a[0];
-      return '<div class="pp one">' + avatar(P0.who, 30) + '<div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + esc(P0.who) + ' · ' + sub(x) + '</span>' + heldLine(x) + '</div><span class="bt">' + doneBtn(x.t) + nud + '</span></div>'; }
+      return '<div class="pp one">' + avatar(P0.who, 30) + '<div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + esc(P0.who) + ' · ' + sub(x) + '</span>' + heldLine(x) + '</div><span class="bt">' + dnB(x.t) + nud + '</span></div>'; }
     const ap = a.filter(x => isAppr(x.t)).length, tk = a.length - ap, what = [ap ? plural(ap, 'approval') : '', tk ? plural(tk, 'task') : ''].filter(Boolean).join(', ');
     return '<div class="pp"><div class="pph">' + avatar(P0.who, 30) + '<div><b>' + esc(P0.who) + '</b><span class="' + (P0.tone === 'bad' ? 'bad' : 'warn') + '">' + esc(what + ' · ' + lc(st(a[0]))) + '</span></div>' + nud + '</div>' +
-      a.map(x => '<div class="ai"><div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + sub(x) + '</span>' + heldLine(x) + '</div>' + doneBtn(x.t) + '</div>').join('') + '</div>';
+      a.map(x => '<div class="ai"><div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + sub(x) + '</span>' + heldLine(x) + '</div>' + dnB(x.t) + '</div>').join('') + '</div>';
   }).join('') + (more ? '<div class="seeall"><span class="m">' + (rest.length === 1 ? '1 more person' : rest.length + ' more people') + (more > rest.length ? ', ' + more + ' items' : '') + '</span><button class="btn sm" type="button" data-wseg="na">See all ' + total + ' in Work</button></div>' : '');
 }
 // ---- the next 14 days: steps due, targets and tasks, a day at a time
@@ -829,7 +839,7 @@ function trow10(g, t, o) {
   const meta = esc([t.owner || 'No owner', o.noState ? '' : sts, done ? '' : t.currentDeadline ? 'due ' + fmt(t.currentDeadline) : 'no due date'].filter(Boolean).join(' · ')) + (o.step ? stagM(t) : '');
   const needs = !st.wait && (st.tone === 'bad' || st.tone === 'warn' || st.lw);
   return '<div class="g-it' + (done ? ' gdn' : '') + '" data-row="' + esc(t.id) + '"><div><span class="s ' + st.tone + '">' + esc(st.txt) + '</span><button class="t" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m num">' + meta + '</span></div>' +
-    (done ? '' : '<span class="bt">' + (st.wait ? '' : doneBtn(t)) + (needs && t.owner ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
+    (done ? '' : '<span class="bt">' + (st.wait || cantStart(t) ? '' : doneBtn(t)) + (needs && t.owner && !cantStart(t) ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
 }
 function tasks10(g, p) {
   const G0 = S.g, sel = G0.sel, ss = G0.sstep, lanes = p.lanes, ed = G0.edit;
@@ -993,8 +1003,8 @@ function goalCanvas(g, cw, o) {
   const HH = (ph ? 100 : 112) + ext;
   let cols = '', heads = '';
   const roomOf = (x, k) => (k === p.info.length - 1 ? W - xs(x.start) - 8 : xs(x.end) - xs(x.start)) - 12;
-  // if any step's name can't fit its column, number every step (names stay where they fit)
-  const numd = !ph && p.info.some((x, k) => !(x.done && xs(x.end) - xs(x.start) < 8) && !(k === p.cur && !x.done) && roomOf(x, k) <= tw(x.m.title, 14, 600));
+  // every step carries its number, as on Home and the grid ("2 · Pilot depots fitted"); a name that can't fit keeps only the number
+  const numd = true;
   p.info.forEach((x, k) => {
     const a = xs(x.start), b = xs(x.end), cur = k === p.cur && !x.done;
     if (x.done && b - a < 8) { heads += '<span class="g-mh dn" style="left:' + (a - 14).toFixed(1) + 'px;top:' + (ph ? 48 + ext : 52) + 'px" title="' + esc(x.m.title) + ': done" aria-label="' + esc(x.m.title) + ', done">' + TICK + '</span>'; return; }
@@ -1008,7 +1018,7 @@ function goalCanvas(g, cw, o) {
       heads += '<span class="g-mh cur" style="left:' + l.toFixed(1) + 'px;top:8px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + esc(lab) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
     }
     else {
-      const room = roomOf(x, k), lab = (numd ? (x.done ? '✓' : k + 1) + ' · ' : '') + nm;
+      const room = roomOf(x, k), lab = (numd ? (k + 1) + ' · ' : '') + nm;
       if (room > tw(lab, 14, 600)) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px"><b>' + esc(lab) + '</b><span class="num">' + (x.done ? 'Done' : dts) + '</span></span>';
       else if (room > 8) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px" title="' + esc(nm) + ': ' + (x.done ? 'done' : dts) + '" aria-label="' + esc(nm) + ', ' + (x.done ? 'done' : dts) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
     }
@@ -1086,7 +1096,7 @@ function viewWork() {
   if (w.q) { const q = w.q.toLowerCase(); rows = rows.filter(x => (x.t.title + ' ' + x.t.owner + ' ' + (M.g[x.t.goal] || {}).title + ' ' + x.t.team + ' ' + (x.t.states || []).join(' ')).toLowerCase().indexOf(q) >= 0); }
   rows.sort(seg === 'done' ? (a, b) => (b.t.doneOn || '').localeCompare(a.t.doneOn || '') : (a, b) => RANK[b.s.tone] - RANK[a.s.tone] || a.d - b.d);
   const who = uniq(R.open.map(x => x.t.owner).concat(w.person ? [w.person] : [])).sort();
-  const used = uniq([].concat.apply([], D.goals.filter(g => g.state === 'Active').map(g => g.states || []))), states = allStates().filter(x => used.indexOf(x) >= 0);
+  const used = uniq([].concat.apply([], D.goals.filter(g => g.state === 'Active').map(g => (g.states || []).concat(g.otherStates || [])))), states = allStates().filter(x => used.indexOf(x) >= 0);
   const head = pageHead('Work', [[R.na.length, 'need action', '', 'data-wseg="na"', 'Nothing needs action'], [R.week.length, 'due this week', 'warn', 'data-wseg="week"', 'Nothing due this week'], [R.open.length, 'open', '', 'data-wseg="open"']],
     '<div class="acts"><button class="btn sm" type="button" data-act="addchain">+ Approval chain</button><button class="btn pri sm" type="button" data-act="addtask">+ Add task</button></div>');
   if (!R.all.length) return head + '<section class="card fr"><h2>Nothing to do yet</h2><p>Work shows every open task across your goals once a goal has tasks.</p><div class="acts left"><button class="btn pri" type="button" data-act="plan">Plan a goal</button><a class="btn" href="#goals">Open a goal</a></div></section>';
@@ -1098,7 +1108,7 @@ function viewWork() {
       const t = x.t, g = M.g[t.goal], st = x.s.txt === 'Not started' ? '' : x.s.txt, done = t.done;
       return '<div class="wr" data-row="' + esc(t.id) + '"><div class="wt">' + (st ? '<span class="s ' + x.s.tone + '">' + esc(st) + '</span>' : '') + '<button class="wn" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m">' + esc(where(t, true)) + stagM(t) + '</span></div>' +
         '<div class="wo">' + (t.owner ? avatar(t.owner, 30) : '') + '<span>' + esc(t.owner || 'No owner') + '<small>' + esc(t.team || '') + '</small></span></div><div class="wd num">' + (done ? 'done ' + fmt(t.doneOn) : t.currentDeadline ? fmt(t.currentDeadline) : '–') + '</div>' +
-        (done ? '<span></span>' : '<span class="wb">' + (x.s.wait ? '' : doneBtn(t)) + (t.owner ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
+        (done ? '<span></span>' : '<span class="wb">' + (x.s.wait || cantStart(t) ? '' : doneBtn(t)) + (t.owner && !cantStart(t) ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
     }).join('') + (rows.length > shown.length ? '<div class="seeall pad"><span class="m">' + (rows.length - shown.length) + ' more</span><button class="btn sm" type="button" data-act="workall">Show all ' + rows.length + '</button></div>' : '')
       : '<p class="clear pad">Nothing here' + (w.person ? ' for ' + esc(w.person) : '') + (w.state ? ' in ' + esc(w.state) : '') + (w.q ? ' matching "' + esc(w.q) + '"' : '') + '.</p>') + '</section>';
 }
@@ -1106,7 +1116,7 @@ function viewWork() {
 // ================================================================ People: who is carrying what
 function viewPeople() {
   const teams = teamOrder(), ppl = S.base.people;
-  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => ({ t, s: ts(t) }));
+  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => { const s = ts(t); return { t, s: cantStart(t) && s.tone === 'bad' ? Object.assign({}, s, { tone: 'warn' }) : s }; }); // late work that cannot start yet is not its owner's lateness
   const live = ppl.filter(p => p.active !== false), lateTeams = uniq(live.filter(p => openOf(p.person).some(x => x.s.tone === 'bad')).map(p => p.team));
   const head = pageHead('People', [[live.length, live.length === 1 ? 'person' : 'people'], [lateTeams.length, lateTeams.length === 1 ? 'team has late work' : 'teams have late work', 'bad', '', 'No late work']],
     '<div class="acts"><button class="btn sm" type="button" data-addteam="1">Add a team</button><button class="btn pri sm" type="button" data-addperson="">Add person</button></div>');
