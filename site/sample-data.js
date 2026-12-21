@@ -47,6 +47,10 @@ var SAMPLE_DATA = (function () {
       { id: 'G-03', title: 'Monsoon readiness for all lines', doneMeans: 'All lines pass the pre-monsoon check', target: '2027-06-30', owner: 'Ravi K.', area: 'Maintenance', priority: 'Medium', state: 'Active', states: ['Madhya Pradesh', 'Rajasthan', 'Gujarat'] },
       { id: 'G-04', title: 'ISO 9001 certification', doneMeans: 'Certificate issued by the audit body', target: '2027-07-31', owner: 'Meera J.', area: 'Compliance', priority: 'Medium', state: 'Active', states: ['Head office'] },
       { id: 'G-06', title: 'Acquire a running plant in Telangana', doneMeans: 'Purchase agreement signed and plant handed over', target: '2027-09-30', owner: 'Arjun M.', area: 'Operations', priority: 'High', state: 'Active', confidential: true, states: ['Telangana'] },
+      { id: 'G-07', title: 'Roll out GPS trackers in every depot', doneMeans: 'Every depot vehicle shows live on the control room map', target: '2027-08-31', owner: 'Kiran D.', area: 'Tech', priority: 'Medium', state: 'Active', start: '2027-01-10',
+        states: ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan'] },
+      { id: 'G-08', title: 'File the quarterly statutory returns', doneMeans: 'All Q4 returns filed and acknowledged', target: '2027-04-15', owner: 'Priya S.', area: 'Finance', priority: 'High', state: 'Active', start: '2027-03-01', states: ['Head office'] },
+      { id: 'G-09', title: 'Open the Pune warehouse', doneMeans: 'First dispatch leaves the Pune warehouse', target: '2027-11-30', owner: 'Sunil P.', area: 'Operations', priority: 'High', state: 'Active', start: '2027-02-01', states: ['Maharashtra', 'Head office'] },
       { id: 'G-05', title: 'Renew the factory fire licence', doneMeans: 'Renewed licence on file', target: '2027-02-28', owner: 'Meera J.', area: 'Compliance', priority: 'High', state: 'Achieved', states: ['Head office'] }
     ],
     goalStates: [
@@ -57,7 +61,13 @@ var SAMPLE_DATA = (function () {
       { goal: 'G-03', state: 'Gujarat', target: '2027-06-30' },
       { goal: 'G-04', state: 'Head office', target: '2027-07-31' },
       { goal: 'G-05', state: 'Head office', target: '2027-02-28' },
-      { goal: 'G-06', state: 'Telangana', target: '2027-09-30' }
+      { goal: 'G-06', state: 'Telangana', target: '2027-09-30' },
+      { goal: 'G-07', state: 'Andhra Pradesh', target: '2027-08-31' }, { goal: 'G-07', state: 'Gujarat', target: '2027-08-31' },
+      { goal: 'G-07', state: 'Haryana', target: '2027-08-31' }, { goal: 'G-07', state: 'Karnataka', target: '2027-08-31' },
+      { goal: 'G-07', state: 'Madhya Pradesh', target: '2027-08-31' }, { goal: 'G-07', state: 'Maharashtra', target: '2027-08-31' },
+      { goal: 'G-07', state: 'Punjab', target: '2027-08-31' }, { goal: 'G-07', state: 'Rajasthan', target: '2027-08-31' },
+      { goal: 'G-08', state: 'Head office', target: '2027-04-15' },
+      { goal: 'G-09', state: 'Maharashtra', target: '2027-11-30' }, { goal: 'G-09', state: 'Head office', target: '2027-11-30' }
     ],
     milestones: [
       M('M-001', 'G-01', 'Vendor chosen and approved', '2027-02-05'),
@@ -74,7 +84,20 @@ var SAMPLE_DATA = (function () {
       M('M-012', 'G-04', 'Certified', '2027-07-20'),
       M('M-013', 'G-05', 'Licence renewed', '2027-02-28'),
       M('M-014', 'G-06', 'Due diligence done', '2027-06-30'),
-      M('M-015', 'G-06', 'Deal signed', '2027-09-30')
+      M('M-015', 'G-06', 'Deal signed', '2027-09-30'),
+      M('M-016', 'G-07', 'Vendor picked', '2027-02-15'),
+      M('M-017', 'G-07', 'Pilot depots fitted', '2027-04-15'),
+      M('M-018', 'G-07', 'All depots fitted', '2027-07-15'),
+      M('M-019', 'G-07', 'Live in the control room', '2027-08-31'),
+      M('M-020', 'G-08', 'Returns filed', '2027-04-10'),
+      M('M-021', 'G-08', 'Acknowledgements on file', '2027-04-15'),
+      M('M-022', 'G-09', 'Site shortlisted', '2027-02-20'),
+      M('M-023', 'G-09', 'Lease approved', '2027-03-31'),
+      M('M-024', 'G-09', 'Lease signed', '2027-04-30'),
+      M('M-025', 'G-09', 'Fit-out done', '2027-07-31'),
+      M('M-026', 'G-09', 'Team hired', '2027-09-15'),
+      M('M-027', 'G-09', 'Systems live', '2027-10-31'),
+      M('M-028', 'G-09', 'First dispatch', '2027-11-30')
     ],
     tasks: [
       // G-01 Payroll
@@ -130,7 +153,40 @@ var SAMPLE_DATA = (function () {
       T('T-0053', 'G-06', 'M-014', 'Head office approval: Plant acquisition', 'Rohit V.', ['T-0052'], '2027-06-01', '2027-06-10', 'Not started', AP),
       T('T-0054', 'G-06', 'M-014', 'Business Head approval: Plant acquisition', 'Arjun M.', ['T-0053'], '2027-06-11', '2027-06-20', 'Not started', AP),
       T('T-0055', 'G-06', 'M-014', 'Finance approval: Plant acquisition', 'Priya S.', ['T-0054'], '2027-06-21', '2027-06-30', 'Not started', AP),
-      T('T-0056', 'G-06', 'M-015', 'Sign the purchase agreement', 'Arjun M.', ['T-0055'], '2027-07-01', '2027-09-15', 'Not started')
+      T('T-0056', 'G-06', 'M-015', 'Sign the purchase agreement', 'Arjun M.', ['T-0055'], '2027-07-01', '2027-09-15', 'Not started'),
+      // G-07 GPS trackers: one shared step, then a copy per state, so states sit on different steps
+      T('T-0061', 'G-07', 'M-016', 'Pick the GPS vendor', 'Kiran D.', [], '2027-01-10', '2027-02-10', 'Done', { doneOn: '2027-02-09' }),
+      T('T-0062', 'G-07', 'M-016', 'Finance approval for trackers', 'Priya S.', ['T-0061'], '2027-02-10', '2027-02-15', 'Approved', x(AP, { doneOn: '2027-02-15' })),
+      T('T-0063', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Sunil P.', ['T-0062'], '2027-02-16', '2027-04-15', 'Done', { states: ['Andhra Pradesh'], group: 'R-002', doneOn: '2027-03-10' }),
+      T('T-0064', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Jignesh P.', ['T-0062'], '2027-02-16', '2027-04-15', 'Done', { states: ['Gujarat'], group: 'R-002', doneOn: '2027-03-05' }),
+      T('T-0065', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Manoj T.', ['T-0062'], '2027-02-16', '2027-04-15', 'In progress', { states: ['Haryana'], group: 'R-002' }),
+      T('T-0066', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Sunil P.', ['T-0062'], '2027-02-16', '2027-03-01', 'Done', { states: ['Karnataka'], group: 'R-002', doneOn: '2027-03-01' }),
+      T('T-0067', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Vikram S.', ['T-0062'], '2027-02-16', '2027-04-15', 'Blocked', { states: ['Madhya Pradesh'], group: 'R-002', statusSince: '2027-03-12',
+        delayReason: 'Depot power points are not ready', blockerType: 'Another team', clearBy: 'Maintenance', clearDate: '2027-03-24' }),
+      T('T-0068', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Sunil P.', ['T-0062'], '2027-02-16', '2027-03-15', 'In progress', { states: ['Maharashtra'], group: 'R-002' }),
+      T('T-0069', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Harpreet K.', ['T-0062'], '2027-02-16', '2027-04-15', 'Done', { states: ['Punjab'], group: 'R-002', doneOn: '2027-03-08' }),
+      T('T-0070', 'G-07', 'M-017', 'Fit trackers at the pilot depots', 'Farhan A.', ['T-0062'], '2027-02-16', '2027-04-10', 'In progress', { states: ['Rajasthan'], group: 'R-002' }),
+      T('T-0071', 'G-07', 'M-018', 'Fit trackers at every depot', 'Sunil P.', ['T-0063'], '2027-03-11', '2027-07-15', 'In progress', { states: ['Andhra Pradesh'], group: 'R-003' }),
+      T('T-0072', 'G-07', 'M-018', 'Fit trackers at every depot', 'Jignesh P.', ['T-0064'], '2027-03-06', '2027-07-15', 'In progress', { states: ['Gujarat'], group: 'R-003' }),
+      T('T-0073', 'G-07', 'M-018', 'Fit trackers at every depot', 'Sunil P.', ['T-0066'], '2027-03-02', '2027-03-15', 'Done', { states: ['Karnataka'], group: 'R-003', doneOn: '2027-03-15' }),
+      T('T-0074', 'G-07', 'M-018', 'Fit trackers at every depot', 'Harpreet K.', ['T-0069'], '2027-03-09', '2027-07-15', 'In progress', { states: ['Punjab'], group: 'R-003' }),
+      T('T-0075', 'G-07', 'M-018', 'Fit trackers at every depot', 'Manoj T.', ['T-0065'], '2027-04-16', '2027-07-15', 'Not started', { states: ['Haryana', 'Madhya Pradesh', 'Maharashtra', 'Rajasthan'] }),
+      T('T-0076', 'G-07', 'M-019', 'Switch the state to live tracking', 'Sunil P.', ['T-0073'], '2027-03-16', '2027-03-18', 'Done', { states: ['Karnataka'], group: 'R-004', doneOn: '2027-03-18' }),
+      T('T-0077', 'G-07', 'M-019', 'Switch every other state to live tracking', 'Kiran D.', ['T-0071', 'T-0072', 'T-0074', 'T-0075'], '2027-07-16', '2027-08-31', 'Not started',
+        { states: ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan'] }),
+      // G-08 quarterly returns: a short two-step goal
+      T('T-0081', 'G-08', 'M-020', 'Collect sales data from every state', 'Priya S.', [], '2027-03-01', '2027-03-25', 'In progress'),
+      T('T-0082', 'G-08', 'M-020', 'File GST and TDS returns', 'Amit G.', ['T-0081'], '2027-03-26', '2027-04-10', 'Not started'),
+      T('T-0083', 'G-08', 'M-021', 'Save the acknowledgements', 'Priya S.', ['T-0082'], '2027-04-11', '2027-04-15', 'Not started'),
+      // G-09 Pune warehouse: seven steps; Head office's approval has waited 7 days
+      T('T-0091', 'G-09', 'M-022', 'Shortlist three sites', 'Sunil P.', [], '2027-02-01', '2027-02-20', 'Done', { states: ['Maharashtra'], doneOn: '2027-02-18' }),
+      T('T-0092', 'G-09', 'M-023', 'Head office approval: Pune lease', 'Rohit V.', ['T-0091'], '2027-02-21', '2027-03-31', 'Waiting', x(AP, { states: ['Head office'], statusSince: '2027-03-12' })),
+      T('T-0093', 'G-09', 'M-023', 'Business Head approval: Pune lease', 'Arjun M.', ['T-0092'], '2027-03-21', '2027-03-31', 'Not started', x(AP, { states: ['Head office'] })),
+      T('T-0094', 'G-09', 'M-024', 'Sign the lease', 'Sunil P.', ['T-0093'], '2027-04-01', '2027-04-30', 'Not started', { states: ['Maharashtra'] }),
+      T('T-0095', 'G-09', 'M-025', 'Racking and fit-out', 'Ravi K.', ['T-0094'], '2027-05-01', '2027-07-31', 'Not started', { states: ['Maharashtra'] }),
+      T('T-0096', 'G-09', 'M-026', 'Hire the warehouse team', 'Anita M.', ['T-0094'], '2027-06-01', '2027-09-15', 'Not started', { states: ['Maharashtra'] }),
+      T('T-0097', 'G-09', 'M-027', 'Set up the warehouse system', 'Kiran D.', ['T-0094'], '2027-08-01', '2027-10-31', 'Not started', { states: ['Head office'] }),
+      T('T-0098', 'G-09', 'M-028', 'First dispatch from Pune', 'Sunil P.', ['T-0095', 'T-0096', 'T-0097'], '2027-11-01', '2027-11-30', 'Not started', { states: ['Maharashtra'] })
     ],
     updates: [
       U('U-00001', '2027-03-10 11:20', 'Ravi K.', 'G-02', 'T-0004', 'Set "Business Head approval for parts budget" to Waiting. Quotes from three vendors attached in the shared drive.'),
@@ -139,7 +195,9 @@ var SAMPLE_DATA = (function () {
       U('U-00004', '2027-03-15 18:10', 'Meera J.', 'G-04', 'T-0032', 'Set "Gap assessment" to Done'),
       U('U-00005', '2027-03-17 09:30', 'Dinesh Y.', 'G-02', 'T-0009', 'Asked the Collector\'s office for an inspection date. Follow up on Monday.'),
       U('U-00006', '2027-03-18 15:45', 'Anita M.', 'G-02', 'T-0008', '12 of 30 operators hired. Training starts 5 April.'),
-      U('U-00007', '2027-03-18 17:20', 'Arjun M.', 'G-06', 'T-0052', 'Seller shared three years of accounts. Valuation team starts Monday.')
+      U('U-00007', '2027-03-18 17:20', 'Arjun M.', 'G-06', 'T-0052', 'Seller shared three years of accounts. Valuation team starts Monday.'),
+      U('U-00008', '2027-03-16 12:05', 'Manoj T.', 'G-07', 'T-0065', 'Half the pilot vehicles in Haryana are fitted. The rest by 10 April.'),
+      U('U-00009', '2027-03-18 11:30', 'Rohit V.', 'G-09', 'T-0092', 'Lease papers are with legal for review.')
     ]
   };
 })();

@@ -1,7 +1,7 @@
 // ================================================================ phone, installing, the installed app
 // The phone shows the same pages. Where a page needs another shape on a small screen, its view asks phone();
 // the rest is CSS (the "phone" part of pace.css). Desktop and tablet layouts do not change.
-const phoneMQ = matchMedia('(max-width: 640px)');
+const phoneMQ = matchMedia('(max-width: 679px)');
 const phone = () => phoneMQ.matches;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const UA = navigator.userAgent || '';
@@ -74,8 +74,8 @@ function installSheet() {
 function viewInstall() {
   const here = device(), dev = S.itab || here, cur = STEPS[dev], what = here === 'computer' ? 'computer' : 'phone';
   const status = standalone() ? 'You are using the installed app on this ' + what + '.' : 'This ' + what + ': ' + STEPS[here].label + ', ' + browserName() + '. ' + (store.get(INST.added) ? 'Pace is already installed here.' : 'Not installed yet.');
-  return '<a class="back" href="' + (phone() ? '#you' : '#today') + '">' + icon('back', 16) + (phone() ? 'You' : 'Today') + '</a>' +
-    '<section class="hero"><div class="eyebrow">Install</div><h1>Install Pace</h1><p class="lede">Pace works in any browser. Installed, it sits on your home screen or in your app list and opens in a second, even on a weak signal.</p></section>' +
+  return '<a class="back" href="#you">' + BACK + 'You</a>' +
+    '<div class="pgh"><div><p class="date">Install</p><h1>Install Pace</h1><p class="lede">Pace works in any browser. Installed, it sits on your home screen or in your app list and opens in a second, even on a weak signal.</p></div></div>' +
     '<div class="card istat">' + appIcon + '<span>' + esc(status) + '</span>' + (canPrompt() ? '<button class="btn primary sm" type="button" data-act="installnow">' + icon('up', 15) + 'Install</button>' : '') + '</div>' +
     '<div class="tabs3" role="tablist" aria-label="Device">' + ['android', 'iphone', 'computer'].map(k => '<button type="button" role="tab" data-itab="' + k + '" aria-selected="' + (dev === k) + '"' + (dev === k ? ' class="on"' : '') + '>' + STEPS[k].label + '</button>').join('') + '</div>' +
     '<div class="card isteps-card">' + stepList(cur.steps) + '<p class="muted inote">' + esc(cur.other) + '</p></div>' +
@@ -90,7 +90,7 @@ function viewYou() {
   // a row is a link, a button, or (with no attributes) plain text
   const row = (attrs, ic, t, s, end) => { const tag = !attrs ? 'div' : attrs.indexOf('href=') === 0 ? 'a' : 'button';
     return '<' + tag + (tag === 'button' ? ' type="button"' : '') + ' class="yrow" ' + attrs + '><i>' + ic + '</i><span><b>' + t + '</b>' + (s ? '<span>' + s + '</span>' : '') + '</span>' + (end !== undefined ? end : '<span class="chev" aria-hidden="true">›</span>') + '</' + tag + '>'; };
-  let h = '<section class="hero"><div class="eyebrow">You</div><h1>' + (S.who ? esc(S.who) : 'You and this device') + '</h1><p class="lede">Settings for this ' + (phone() ? 'phone' : 'device') + '. Nothing here changes the Google Sheet.</p></section>';
+  let h = '<div class="pgh"><div><p class="date">You</p><h1>' + (S.who ? esc(S.who) : 'You and this device') + '</h1><p class="lede">Settings for this ' + (phone() ? 'phone' : 'device') + '. Nothing here changes the Google Sheet.</p></div></div>';
   h += '<form class="card yname" data-form="who">' + (S.who ? avatar(S.who, 40) : '<span class="av" style="width:40px;height:40px;background:var(--soft);color:var(--faint)">' + userSvg + '</span>') +
     '<label class="f"><span class="fl">Your name <span class="hint">shown next to your updates and changes</span></span><input id="youName" name="who" value="' + esc(S.who) + '" list="dl-you" autocomplete="name" placeholder="Your name">' + peopleList('dl-you') + '</label><button class="btn sm" type="submit">Save</button></form>';
   h += '<div class="card ylist">' +
@@ -98,7 +98,7 @@ function viewYou() {
     (n || S.showConf ? row('data-act="conftoggle" role="switch" aria-checked="' + S.showConf + '"', icon(S.showConf ? 'eye' : 'lock', 18), 'Show confidential goals', S.showConf ? 'Showing now. Turn it off before sharing your screen.' : plural(n, 'goal') + ' hidden. Turns off when you close Pace.', '<span class="sw' + (S.showConf ? ' on' : '') + '" aria-hidden="true"></span>') : '') +
     '<div class="yrow"><i>' + icon('eye', 18) + '</i><span><b>Look</b><span>Auto follows your ' + (phone() ? 'phone' : 'device') + '</span></span><span class="tabs3 sm" role="group" aria-label="Look">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(x => '<button type="button" data-look="' + x[0] + '" aria-pressed="' + (look === x[0]) + '"' + (look === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>').join('') + '</span></div>' +
     (DEMO ? row('data-act="reset"', icon('refresh', 18), 'Reset the sample data', 'Changes here stay in this tab') : row('data-act="refresh"', icon('refresh', 18), 'Refresh now', 'Checked with the Sheet ' + (ago < 1 ? 'just now' : ago < 60 ? plural(ago, 'minute') + ' ago' : 'over an hour ago'))) +
-    row('data-act="review"', icon('spark', 18), 'Review mode', 'Swipe through the goals full screen. Confidential goals stay out.') +
+    row('data-act="review"', icon('spark', 18), 'Review mode', 'Every goal full screen, one at a time, for the weekly meeting. Confidential goals stay out.') +
     (DEMO ? '' : S.passcode ? '<div class="yrow"><i>' + icon('lock', 18) + '</i><span><b>Edit passcode</b><span>Saved on this ' + (phone() ? 'phone' : 'device') + '</span></span><button class="btn sm" type="button" data-act="lock">Forget</button></div>'
       : '<div class="yrow"><i>' + icon('lock', 18) + '</i><span><b>Edit passcode</b><span>Not entered yet. You are asked on your first change.</span></span></div>') +
     '</div><p class="faint" style="margin:14px 4px 0;font-size:13px">Pace · ' + fyLabel(S.today) + ' · ' + (DEMO ? 'sample data' : 'data from the team\'s Google Sheet') + '</p>';
@@ -111,7 +111,7 @@ function saveWho(f) {
 }
 function metaTheme() {
   const t = document.documentElement.getAttribute('data-theme');
-  $$('meta[name="theme-color"]').forEach(m => { const dark = /dark/.test(m.getAttribute('media') || ''); m.setAttribute('content', t === 'dark' || (!t && dark) ? '#0D0E11' : '#F6F6F4'); });
+  $$('meta[name="theme-color"]').forEach(m => { const dark = /dark/.test(m.getAttribute('media') || ''); m.setAttribute('content', t === 'dark' || (!t && dark) ? '#0B0C0F' : '#F5F5F3'); });
 }
 function setLook(t) {
   const root = document.documentElement;
@@ -121,10 +121,6 @@ function setLook(t) {
 
 // ---- the phone's own chrome: tab bar, You button, Install button, offline line
 function phoneChrome() {
-  const r = S.route.name, tab = r === 'goal' ? 'today' : r;
-  $$('#tabbar a').forEach(a => { const on = a.dataset.r === tab; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  const y = $('#youBtn');
-  if (y) { y.innerHTML = S.who ? avatar(S.who, 36) : userSvg; y.classList.toggle('on', r === 'you' || r === 'install'); y.title = (S.who ? S.who + ': ' : '') + 'you and settings'; }
   const ic = $('#installChip'); if (ic) ic.hidden = !canOfferInstall();
   if (!offered && D) { offered = true; setTimeout(offerInstall, 2500); }
 }
@@ -148,84 +144,10 @@ function newSheet() {
     it('data-act="plan"', 'flag', 'Plan a new goal', 'Start at the finish line and work back') +
     it('data-act="addtask"' + ga, 'plus', 'Add a task', 'Who does what, by when') +
     it('data-act="addchain"' + ga, 'approve', 'Add an approval chain', 'Head office, Business Head, Finance') +
-    it('data-act="addms"' + ga, 'ms', 'Add a milestone', 'A checkpoint on the way to a goal') +
+    it('data-act="addms"' + ga, 'ms', 'Add a step', 'The next numbered step on the way to a goal') +
     (g ? it('data-act="postupdate"' + ga, 'note', 'Post an update', 'Tell the team what changed') : '') +
     it('data-addperson=""', 'HR', 'Add a person or team', 'So they show up in every picker') + '</div></div>';
 }
-
-// ---- a goal's journey from top to bottom: milestones, open approvals, overdue work, Today, the target
-function journeyV(g, ms, tasks) {
-  const items = ms.map(m => ({ d: m.due || '9999-12-31', k: 'ms', m })).concat(markList(tasks).map(t => ({ d: t.currentDeadline, k: 'mk', t })));
-  items.push({ d: S.today, k: 'today' });
-  if (g.target) items.push({ d: g.target, k: 'target' });
-  const late = g.plannedFinish && g.target && g.plannedFinish > g.target;
-  if (late) items.push({ d: g.plannedFinish, k: 'fore' });
-  const rank = { today: 0, mk: 1, ms: 2, target: 3, fore: 4 };
-  items.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : rank[a.k] - rank[b.k]);
-  const ti = items.findIndex(x => x.k === 'today'), gi = items.findIndex(x => x.k === 'target'), fi = items.findIndex(x => x.k === 'fore');
-  const seg = a => a + 1 <= ti ? 'past' : late && a >= gi && a + 1 <= fi ? 'late' : 'fut'; // the stretch from row a to row a + 1
-  const rows = items.map((x, i) => {
-    const cls = 'r u-' + (i ? seg(i - 1) : 'none') + ' d-' + (i < items.length - 1 ? seg(i) : 'none');
-    if (x.k === 'today') return '<div class="' + cls + ' now"><span class="dt">Today</span><span class="mk"><i class="me"></i></span><span class="tx"><span class="s">' + Math.round(timePct(g)) + '% of the time used · ' + (g.doneCount || 0) + ' of ' + plural(g.total || 0, 'task') + ' done</span></span><span></span></div>';
-    if (x.k === 'target') return '<div class="' + cls + '"><span class="dt">' + fmt(x.d) + '</span><span class="mk tg">' + icon('flag', 16, ' stroke-width="2.2"') + '</span><span class="tx"><b>Target</b><span class="s">' + (g.state !== 'Active' ? esc(g.state) : late ? 'Forecast ' + fmt(g.plannedFinish) + ', ' + plural(-g.daysToSpare, 'day') + ' after it' : g.plannedFinish ? (g.daysToSpare > 0 ? plural(g.daysToSpare, 'day') + ' to spare' : 'Right on the target') : 'No forecast yet') + '</span></span><span></span></div>';
-    if (x.k === 'fore') return '<div class="' + cls + ' fore"><span class="dt">' + fmt(x.d) + '</span><span class="mk"><i class="fd"></i></span><span class="tx"><b>Forecast finish</b><span class="s">' + plural(-g.daysToSpare, 'day') + ' after the target</span></span><span></span></div>';
-    if (x.k === 'mk') {
-      const t = x.t, ap = t.type === 'Approval', od = t.overdueBy > 0;
-      return '<button type="button" class="' + cls + '" data-open="' + esc(t.id) + '"><span class="dt' + (od ? ' red' : '') + '">' + fmt(t.currentDeadline) + '</span><span class="mk"><i class="dot' + (ap ? ' ap' : '') + (od ? ' od' : '') + '"></i></span>' +
-        '<span class="tx"><b>' + (ap ? APL : '') + esc(t.title) + '</b><span class="s">' + esc([t.owner ? (ap ? 'with ' : '') + t.owner : ap ? 'no approver yet' : 'no owner', ap ? t.status.toLowerCase() + (t.statusDays ? ' ' + plural(t.statusDays, 'day') : '') : t.status === 'Blocked' ? 'blocked' : ''].filter(Boolean).join(' · ')) + '</span></span>' +
-        '<span class="rt' + (od ? ' red' : '') + '">' + (od ? '+' + t.overdueBy + ' d' : '') + '</span></button>';
-    }
-    const m = x.m, live = D.tasks.filter(t => t.milestone === m.id && !t.cancelled), done = live.filter(t => t.done).length;
-    const s = m.done ? 'Reached' : m.late ? 'Running late: ' + msLateWhy(m, true) : m.due ? dueWords(L.diff(m.due, S.today)) + ' · ' + plural(live.length, 'task') : plural(live.length, 'task');
-    return '<button type="button" class="' + cls + '" data-gotoms="' + esc(m.id) + '"><span class="dt">' + (m.due ? fmt(m.due) : '') + '</span><span class="mk"><span class="o' + (m.done ? ' done' : m.late ? ' bad' : m.atRisk ? ' warn' : '') + '">' + (m.done ? icon('check', 12, ' stroke-width="2.8"') : '') + '</span></span>' +
-      '<span class="tx"><b>' + esc(m.title) + '</b><span class="s' + (m.late && !m.done ? ' amber' : '') + '">' + esc(s) + '</span></span><span class="rt">' + done + '/' + live.length + '</span></button>';
-  }).join('');
-  return '<section class="card vj" aria-label="Journey from today to the target, with milestones, open approvals and overdue work">' + rows + '</section>';
-}
-
-// ---- swipe a task row: right to finish it, left to nudge its owner
-let sw = null, swallow = 0;
-document.addEventListener('pointerdown', e => {
-  if (!phone() || e.button > 0 || sw) return;
-  const row = e.target.closest && e.target.closest('#app .row[data-row]');
-  if (!row || e.target.closest('input, textarea, select')) return;
-  sw = { row, id: row.dataset.row, x: e.clientX, y: e.clientY, dx: 0, on: false, pid: e.pointerId };
-});
-document.addEventListener('pointermove', e => {
-  if (!sw || e.pointerId !== sw.pid) return;
-  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
-  if (!sw.on) {
-    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } // a scroll, not a swipe
-    if (Math.abs(dx) < 12) return;
-    const t = M.t[sw.id]; if (!t) { sw = null; return; }
-    sw.on = true; sw.t = t; sw.right = !t.done && !t.cancelled; sw.left = !!t.owner;
-    const par = sw.row.parentElement; sw.par = par; sw.parPos = par.style.position; if (getComputedStyle(par).position === 'static') par.style.position = 'relative';
-    const bg = document.createElement('div'); bg.className = 'swbg'; bg.setAttribute('aria-hidden', 'true');
-    bg.style.top = sw.row.offsetTop + 'px'; bg.style.height = sw.row.offsetHeight + 'px';
-    bg.innerHTML = '<span class="go">' + icon('check', 18, ' stroke-width="2.4"') + (t.type === 'Approval' ? 'Approve' : 'Done') + '</span><span class="nd">Nudge ' + esc(firstName(t.owner)) + icon('bell', 18) + '</span>';
-    par.insertBefore(bg, sw.row); sw.bg = bg; sw.row.classList.add('swiping');
-  }
-  let d = dx;
-  if ((d > 0 && !sw.right) || (d < 0 && !sw.left)) d = d / 5; // it resists where there is nothing to do
-  sw.dx = d; sw.row.style.transform = 'translateX(' + d + 'px)';
-  const armed = (d > 80 && sw.right) ? 'go' : (d < -80 && sw.left) ? 'nd' : '';
-  if (armed !== (sw.armed || '')) { sw.armed = armed; if (armed && navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} }
-  sw.bg.className = 'swbg ' + (d > 0 ? 'r' : 'l') + (armed ? ' armed' : '');
-});
-function endSwipe(commit) {
-  const s = sw; sw = null; if (!s || !s.on) return;
-  swallow = Date.now();
-  const done = () => { s.row.classList.remove('swiping'); s.row.style.transform = ''; s.row.style.transition = ''; if (s.bg.parentNode) s.bg.remove(); if (s.par) s.par.style.position = s.parPos; };
-  s.row.style.transition = 'transform .25s var(--ease)'; s.row.style.transform = '';
-  setTimeout(done, 260);
-  if (!commit || !s.armed) return;
-  store.set('gt.swiped', '1');
-  if (s.armed === 'go') quickStatus(s.id, s.t.type === 'Approval' ? 'Approved' : 'Done', s.row.querySelector('.check') || s.row);
-  else nudge(s.t.owner);
-}
-document.addEventListener('pointerup', e => { if (sw && e.pointerId === sw.pid) endSwipe(true); });
-document.addEventListener('pointercancel', e => { if (sw && e.pointerId === sw.pid) endSwipe(false); });
-document.addEventListener('click', e => { if (Date.now() - swallow < 400) { e.preventDefault(); e.stopPropagation(); swallow = 0; } }, true);
 
 // ---- pull the bottom sheet down by its top bar to close it
 let sd = null;

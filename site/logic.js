@@ -36,6 +36,7 @@ var GoalLogic = (function () {
     var teamOf = {}; people.forEach(function (p) { teamOf[p.person] = p.team; });
     var head = people.filter(function (p) { return p.team === 'Business Head' && p.active !== false; })[0];
     var rawGoal = {}; (data.goals || []).forEach(function (g) { rawGoal[g.id] = g; });
+    function waitedTooLong(t) { return t.type === 'Approval' && t.status === 'Waiting' && t.statusDays !== null && t.statusDays > approvalWait; }
     function goalStatesOf(id) { return rawGoal[id] ? list(rawGoal[id].states) : []; }
     var byId = {};
     var tasks = (data.tasks || []).map(function (t) {
@@ -127,7 +128,8 @@ var GoalLogic = (function () {
       }).filter(function (x) { return x.hit; }).sort(function (a, b) { return b.score - a.score; });
       var hold = ranked.length ? ranked[0].t : null;
       o.holdupId = hold ? hold.id : ''; o.holdup = hold ? hold.title : ''; o.holdupWhy = hold ? hold.lateText : ''; o.holdupWaiting = hold ? hold.unblocks : 0;
-      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back'; }) || gm.some(function (m) { return m.late; });
+      // an approval left waiting longer than the setting (3 days) puts the goal at risk too, even before its due date
+      var trouble = open.some(function (t) { return t.overdueBy > 0 || t.status === 'Blocked' || t.status === 'Sent back' || waitedTooLong(t); }) || gm.some(function (m) { return m.late; });
       if (!active) o.health = '';
       else if (o.daysToSpare !== null && o.daysToSpare < 0) o.health = 'Off track';
       else if (target && diff(today, target) > 0 && (open.length || openMs.length || !gt.length)) o.health = 'Off track';

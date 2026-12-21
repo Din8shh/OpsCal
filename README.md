@@ -11,19 +11,21 @@ A tracker for the business goals of the year. Each **goal** has a target date an
 
 Until the service address is filled in, the website runs in **demo mode** with sample goals, so it can be tried safely.
 
-## The Pace design
+## The design (v10, the step track)
 
-- Every goal is a **pace ring**: the thin outer ring is the time used from the goal's start date to its target (the dot is today), and the thick inner ring is the share of tasks done, coloured by health. When the inner ring keeps up with the outer one, the goal is on pace.
-- **Today** opens with a short written brief, the goals nearest their finish first, a timeline of the finish lines, *Who to nudge* (grouped by person) and the next 7 days. The **goal dock** under the top bar is on every page: keys 1 to 9 open a goal, and **Ctrl K** (or **Cmd K**, or **/**) jumps to any goal, task, milestone or person, or runs a command.
-- A **goal page** has the big ring, the journey line (milestones, today, the target flag and, when late, the forecast), *In the way* (the task holding it up), milestones as numbered chapters, and the story of updates.
-- **Work** lists what needs a nudge, what is due this week, all open work and what is done, with a filter by person and state. **Horizon** puts every goal on one time line with a 5-week agenda. **People** shows each team's load and the team directory, and is where people, teams and state heads are added.
+Every goal is a numbered run of **steps** (the Sheet calls them milestones; their dates set their order), and every task sits under a step. The look follows six rules: position means the step a place has reached; every state of a goal is on screen once; steps always carry their number and name; problems are written as sentences; nothing speaks up when all is fine; one layout everywhere. The shapes ●▲■ mean health and nothing else.
+
+- **Home** is one card with a band per goal, worst first: the goal's name, health and *Step n of N*; the numbered steps with a chip for each state under the step it has reached (a state that has finished every step sits under the target flag); the target date and days left; and up to two written problems ("Madhya Pradesh: Factory licence is blocked..."). Under it are *Needs action*, *Next 14 days* and *Updates*. Confidential goals stay hidden unless shown.
+- A **goal page** has three tabs. **Steps** is a grid of states by steps (what each state is doing on each step, in words) with the goal's tasks grouped under their numbered steps; **Edit plan** adds, edits and removes steps and tasks there. **Timeline** puts the goal's steps on a time axis with one line per state. **Story** has the updates and the goal's details. A chip on Home opens the goal at that state.
+- **Goals** lists every goal with where it stands (*Step n of N*). **Work** lists what needs action, what is due this week, all open work and what is done, with a person and state filter and search. **People** shows each team's load and the team directory, and is where people, teams and state heads are added.
+- **Jump to** (**Ctrl K** or **Cmd K**, or **/**) finds any page, goal, step, task or person, or runs a command. The sidebar folds to a rail with **Ctrl \\** (**Cmd \\** on a Mac).
 - **Nudge** writes a ready message for a person. Nothing is sent from the tracker: copy it, or open it in WhatsApp or email and send it yourself.
-- **Review** is a full-screen slide show for the weekly meeting. Confidential goals are always left out of it.
-- **New goal** opens a planner that asks one question at a time and plans milestones backwards from the target date, with a live preview.
+- **Review** is a full-screen, page-by-page view for meetings: the Home bands, then each goal with its grid. Confidential goals are always left out of it.
+- **New goal** opens a planner that asks one question at a time and plans steps backwards from the target date, with a live preview of the goal's Home band.
 
 ## On a phone, and installed as an app
 
-- Below 640 pixels wide the same pages take a phone shape (`src/app/4-phone.js` and the phone part of `pace.css`): a tab bar at the bottom (Today, Work, **+**, Horizon, People), goals that slide sideways on Today, a goal page with *In the way* first and Journey / Tasks / Story tabs (the journey runs top to bottom), task details that come up from the bottom (pull the top bar down to close), and task rows that swipe: right to finish, left to nudge. **+** lists everything that can be added. The round button at the top right opens **You**: name, Show confidential, light or dark, Refresh now, Review and the edit passcode. Wider screens are unchanged.
+- Below 680 pixels wide the same pages take a phone shape: the sidebar becomes a top bar (Jump to, **+**, You) and a tab bar at the bottom (Home, Goals, Work, People, Review). Home bands stack their steps under the goal; the goal page shows one block per state instead of the grid; task details come up from the bottom (pull the top bar down to close). The round button at the top right opens **You**: name, Show confidential, light or dark, Refresh now, Review and the edit passcode.
 - Pace is an installable web app (`manifest.webmanifest`, `icons/`, `sw.js`). On Android a sheet offers **Install** by itself (at most once a week, and never once installed), and an **Install app** button stays in the header. iPhone gets the Safari steps (Share, Add to Home Screen, Open as Web App). The **Install Pace** page (`#install`, linked from You and the footer) always has the steps for Android, iPhone and computers.
 - `sw.js` keeps Pace's own files on the device, so the app opens with no signal and shows the last copy of the data, with a line saying so. Changes are not queued while offline: they are refused with a clear message. The data itself never goes through `sw.js`.
 - After each start, `sw.js` compares its files with the site. When a new version is published, the open app says **A newer Pace is ready** with a **Reload** button, and the next start uses it anyway. Change the `FILES` list in `sw.js` when a new file is added to the site.
@@ -61,7 +63,7 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 
 - **Goal health**
   - *Off track*: the forecast finish (the latest open task or milestone date) is after the target date, or the target date has passed with work still open.
-  - *At risk*: any open task is overdue, blocked or sent back, or a milestone is late. A task moved to a new date (*Delayed*) is not at risk while it is within that new date; it shows "Re-planned +N days".
+  - *At risk*: any open task is overdue, blocked or sent back, an approval has been waiting longer than the Settings value (3 days), or a milestone is late. A task moved to a new date (*Delayed*) is not at risk while it is within that new date; it shows "Re-planned +N days".
   - *On track*: otherwise. Achieved, On hold and Dropped goals show their state instead.
 - **Holding things up**: the open task in the worst trouble. Blocked and sent-back work first, then the most days late. It shows how many tasks wait on it.
 - **Days to spare** = target date minus forecast finish. Negative means late.
@@ -92,7 +94,7 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 | `apps-script/server.js` | The service source. |
 | `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
-| `site/sw.js`, `site/manifest.webmanifest`, `site/icons/` | What makes Pace installable and open offline. Icons are drawn from the pace ring. |
+| `site/sw.js`, `site/manifest.webmanifest`, `site/icons/` | What makes Pace installable and open offline. |
 | `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js`. `test/fake-gas.js` runs `Code.gs` against a pretend Sheet. |
 
 Run the site locally with `cd site && python3 -m http.server 8000`.

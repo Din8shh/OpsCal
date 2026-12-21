@@ -7,7 +7,7 @@ const t = Object.fromEntries(r.tasks.map(x => [x.id, x]));
 const m = Object.fromEntries(r.milestones.map(x => [x.id, x]));
 
 // goals: order, health, forecast, holdup
-assert.deepStrictEqual(r.goals.map(x => x.id), ['G-01', 'G-02', 'G-03', 'G-04', 'G-06', 'G-05']);
+assert.deepStrictEqual(r.goals.map(x => x.id), ['G-01', 'G-08', 'G-02', 'G-03', 'G-04', 'G-07', 'G-06', 'G-09', 'G-05']);
 assert.strictEqual(g['G-01'].health, 'Off track'); assert.strictEqual(g['G-01'].daysToSpare, -9); assert.strictEqual(g['G-01'].plannedFinish, '2027-04-10');
 assert.strictEqual(g['G-01'].holdup, 'Data migration test'); assert.strictEqual(g['G-01'].holdupWhy, 'Re-planned +18 days');
 assert.strictEqual(g['G-02'].health, 'At risk'); assert.strictEqual(g['G-02'].daysToSpare, 0); assert.strictEqual(g['G-02'].daysLeft, 88);
@@ -33,12 +33,14 @@ assert.strictEqual(t['T-0017'].attention.badge, 'Delayed');
 assert.strictEqual(t['T-0013'].done, true, 'Approved counts as done');
 assert.strictEqual(t['T-0004'].team, 'Business Head', 'team comes from the person');
 assert.strictEqual(t['T-0004'].unblocks, 4);
-assert.deepStrictEqual(r.tasks.filter(x => x.attention).map(x => x.id).sort(), ['T-0004', 'T-0005', 'T-0009', 'T-0017']);
+assert.deepStrictEqual(r.tasks.filter(x => x.attention).map(x => x.id).sort(), ['T-0004', 'T-0005', 'T-0009', 'T-0017', 'T-0067', 'T-0068', 'T-0081', 'T-0092']);
 
 // approval waiting too long, not yet overdue
 const r2 = L.compute({ goals: [{ id: 'G-01', title: 'x', target: '2027-12-31', owner: 'A', state: 'Active' }], tasks: [{ id: 'T-0001', goal: 'G-01', type: 'Approval', title: 'Sign', owner: 'A', due: '2027-12-01', status: 'Waiting', statusSince: '2027-03-10' }], people: [] }, '2027-03-19');
 assert.strictEqual(r2.tasks[0].attention.badge, 'Waiting 9 days');
-assert.strictEqual(r2.goals[0].health, 'On track');
+assert.strictEqual(r2.goals[0].health, 'At risk', 'an approval waiting more than 3 days puts the goal at risk (design v10)');
+const r3 = L.compute({ goals: [{ id: 'G-01', title: 'x', target: '2027-12-31', owner: 'A', state: 'Active' }], tasks: [{ id: 'T-0001', goal: 'G-01', type: 'Approval', title: 'Sign', owner: 'A', due: '2027-12-01', status: 'Waiting', statusSince: '2027-03-17' }], people: [] }, '2027-03-19');
+assert.strictEqual(r3.goals[0].health, 'On track', 'waiting 2 days is fine');
 
 // states: each state against its own date
 assert.strictEqual(g['G-03'].target, '2027-06-30', 'latest state date');
