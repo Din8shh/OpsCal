@@ -3,7 +3,7 @@
    After a page has loaded, it asks for a check: the files are compared with the site in the background. When any
    has changed, the new set is saved together and the open pages are told, so they can offer "Reload". Pages keep
    running the files they loaded with, so a page never mixes old and new files. */
-const SHELL = 'pace-shell-v1', FONTS = 'pace-fonts-v1';
+const SHELL = 'pace-shell-v2', FONTS = 'pace-fonts-v1';
 const FILES = ['./', 'pace.css', 'config.js', 'logic.js', 'actions.js', 'sample-data.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 const full = f => new URL(f, self.registration.scope).href;
 

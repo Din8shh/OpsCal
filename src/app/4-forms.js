@@ -84,7 +84,7 @@ function editGoal(id) {
   stKey = null; delete form.dataset.ok2;
   const raw = S.base.goals.find(x => x.id === id) || {};
   openDialog({ title: 'Edit goal', body: F('Goal', inText('title', g.title)) + F('Done means', inText('doneMeans', g.doneMeans), 'one line everyone can agree on') + linkField(g.link, 'goal') +
-    '<div class="row2">' + F('Start date', inDate('start', raw.start || ''), 'the outer ring counts time from here') + F('Target date', inDate('target', g.target)) + '</div>' +
+    '<div class="row2">' + F('Start date', inDate('start', raw.start || ''), 'when work on the goal began') + F('Target date', inDate('target', g.target)) + '</div>' +
     '<div class="row2">' + ownerBlock('Goal owner', g.owner) + F('Area', inSelect('area', s.areas, g.area, 'No area')) + '</div>' +
     '<div class="row2">' + F('Priority', inSelect('priority', L.PRIORITIES, g.priority)) + F('Status', inSelect('state', [['Active', 'Active'], ['Achieved', 'Achieved'], ['On hold', 'On hold'], ['Dropped', 'Dropped']], g.state)) + '</div>' +
     goalStatesBlock(g) + '<div class="warns"></div>',
@@ -92,7 +92,7 @@ function editGoal(id) {
     onInput: () => { watchOwners(); syncStateTargets(g); const w = []; if (v('start') && v('target') && v('start') > v('target')) w.push('The start date is after the target date.'); warn(w); },
     onSubmit: () => {
       const gone = g.states.filter(x => checked('states').indexOf(x) < 0);
-      if (gone.length && !form.dataset.ok2) { form.dataset.ok2 = '1'; throw new Error('Taking ' + gone.join(', ') + ' off this goal also takes it off the goal\'s milestones and tasks. Tasks only for ' + gone.join(', ') + ' that have not started are deleted, and started ones are marked Cancelled. Save again to confirm.'); }
+      if (gone.length && !form.dataset.ok2) { form.dataset.ok2 = '1'; throw new Error('Taking ' + gone.join(', ') + ' off this goal also takes it off the goal\'s steps and tasks. Tasks only for ' + gone.join(', ') + ' that have not started are deleted, and started ones are marked Cancelled. Save again to confirm.'); }
       const ch = changes(Object.assign({}, g, { start: raw.start || '' }), { title: v('title'), doneMeans: v('doneMeans'), link: v('link'), start: v('start'), target: v('target'), priority: v('priority'), owner: v('owner'), area: v('area'), state: v('state'),
         states: checked('states'), confidential: !!v('confidential') }, { 'owner>ownerTeam': v('ownerTeam') });
       const tg = readStateTargets(), was = {}; (g.states || []).forEach(x => { was[x] = (S.base.goalStates || []).filter(r => r.goal === g.id && r.state === x).map(r => r.target)[0] || ''; });
@@ -112,9 +112,9 @@ const itemStates = (g, sel) => !g || (g.states || []).length < 2 ? '' : F('State
 function msForm(o) {
   const g = M.g[o.goal], m = o.id ? M.m[o.id] : null;
   const goalPick = !o.goal ? F('Goal', inSelect('goal', goalOptions(), '', 'Pick a goal')) : '';
-  openDialog({ title: m ? 'Edit milestone' : o.before ? 'Add a step before' : 'Add a milestone', intro: o.before ? 'This checkpoint has to land before <b>' + esc(o.before.title) + '</b> (' + esc(fmtL(o.before.due)) + ').' : m ? '' : 'A checkpoint on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '.',
-    body: goalPick + F('Milestone', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'milestone') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
-    ok: m ? 'Save' : 'Add milestone',
+  openDialog({ title: m ? 'Edit step' : o.before ? 'Add a step before' : 'Add a step', intro: o.before ? 'This step has to be reached before <b>' + esc(o.before.title) + '</b> (' + esc(fmtL(o.before.due)) + ').' : m ? '' : 'A numbered step on the way to ' + (g ? '<b>' + esc(g.title) + '</b>' : 'a goal') + '. Steps run in date order, so its date sets its number.',
+    body: goalPick + F('Step', inText('title', m ? m.title : '', 'e.g. Equipment ordered')) + F('Date', inDate('due', m ? m.due : o.due || ''), 'when it has to be reached') + linkField(m ? m.link : '', 'step') + '<div id="stBox">' + itemStates(g, m ? m.statesEff : null) + '</div><div class="warns"></div>',
+    ok: m ? 'Save' : 'Add step',
     left: m ? '<button type="button" class="btn ghost danger" data-act="delms" data-ms="' + esc(m.id) + '">' + icon('trash', 15) + 'Delete</button>' : '',
     onInput: () => {
       const gg = M.g[o.goal || v('goal')], d = v('due'), w = [];
@@ -126,13 +126,13 @@ function msForm(o) {
       if (sts && !sts.length) throw new Error('Pick at least one state.');
       if (m) {
         if (sts && m.states.length === 0 && sts.length === (g.states || []).length) sts = [];
-        return save('updateMilestone', changes(m, { title: v('title'), due: v('due'), link: v('link'), states: sts })).then(() => 'Milestone saved');
+        return save('updateMilestone', changes(m, { title: v('title'), due: v('due'), link: v('link'), states: sts })).then(() => 'Step saved');
       }
-      const gid = o.goal || v('goal'); if (!gid) throw new Error('Pick the goal this milestone belongs to.');
+      const gid = o.goal || v('goal'); if (!gid) throw new Error('Pick the goal this step belongs to.');
       return save('addMilestone', { goal: gid, title: v('title'), due: v('due'), link: v('link'), states: sts || [] }).then(id => {
         if (location.hash !== '#goal-' + gid) location.hash = 'goal-' + gid;
-        setTimeout(() => { const el = document.getElementById('ms-' + id); if (el) el.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' }); }, 200);
-        return 'Milestone added. Add the tasks behind it.';
+        setTimeout(() => { const g2 = M.g[gid], k = g2 ? PI(g2).info.findIndex(x => x.m.id === id) : -1, el = k >= 0 && document.getElementById('sg-' + k); if (el) el.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' }); }, 200);
+        return 'Step added. Add the tasks under it.';
       });
     } });
 }
@@ -174,12 +174,12 @@ function taskForm(o) {
     const ob = $('.ownerb', form); if (ob) ob.style.display = how === 'repeat' ? 'none' : '';
     watchOwners();
   }
-  const msSelect = (g, val) => inSelect('milestone', msOf(g).map(m => [m.id, m.title + ' · ' + fmt(m.due)]), val, 'Not in a milestone');
+  const msSelect = (g, val) => inSelect('milestone', msOf(g).map(m => [m.id, m.title + ' · ' + fmt(m.due)]), val, 'Not under a step');
   const body = (t ? '' : '<div class="typeseg" role="radiogroup" aria-label="Type"><label><input type="radio" name="type" value="Task"' + (type === 'Task' ? ' checked' : '') + '>Task</label><label><input type="radio" name="type" value="Approval"' + (type === 'Approval' ? ' checked' : '') + '>Approval</label></div>') +
     '<div class="typeHint msg info" style="display:none">An approval is a sign-off someone has to give. The owner is the approver, and the tracker flags it when it waits too long.</div>' +
     '<label class="f"><span class="fl lblTitle">' + (type === 'Approval' ? 'What needs approving?' : 'Task') + '</span>' + inText('title', t ? t.title : '', type === 'Approval' ? 'e.g. Business Head approval for parts budget' : 'e.g. Place parts order') + '</label>' +
     (o.goal || t ? '' : F('Goal', inSelect('goal', goalOptions(), gid, 'Pick a goal'))) +
-    '<div class="row2"><div id="msBox">' + F('Milestone', msSelect(gid, t ? t.milestone : o.milestone || '')) + '</div>' + ownerBlock(type === 'Approval' ? 'Approver' : 'Owner', t ? t.owner : '') + '</div>' +
+    '<div class="row2"><div id="msBox">' + F('Step', msSelect(gid, t ? t.milestone : o.milestone || '')) + '</div>' + ownerBlock(type === 'Approval' ? 'Approver' : 'Owner', t ? t.owner : '') + '</div>' +
     '<div class="row2">' + F('Start date', inDate('start', t ? t.start : ''), 'optional') + F(t && t.revisedDue ? 'Planned due date' : 'Due date', inDate('due', t ? t.due : o.due || ''), t && t.revisedDue ? 'now expected ' + fmt(t.revisedDue) : '') + '</div>' +
     '<div id="stBox">' + taskStates(gid) + '</div>' +
     '<div class="f"><span class="fl">Can\'t start until <span class="hint">tasks that must be done first</span></span><div id="depBox">' + (gid ? depsHtml(gid) : '<span class="faint" style="font-size:14px">Pick a goal first.</span>') + '</div></div>' +
@@ -187,7 +187,7 @@ function taskForm(o) {
     linkField(t ? t.link : '', type === 'Approval' ? 'approval' : 'task') +
     F('Notes', '<textarea name="remarks" placeholder="Anything the owner should know">' + esc(t ? t.remarks : '') + '</textarea>', 'optional') + '<div class="warns"></div>';
   let lastGoal = gid; repKey = null;
-  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a step before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
+  openDialog({ title: t ? 'Edit ' + (type === 'Approval' ? 'approval' : 'task') : o.before ? 'Add a task before' : type === 'Approval' ? 'Add an approval' : 'Add a task',
     intro: o.before ? '<b>' + esc(o.before.title) + '</b> will wait for this step. Its due date is set just before that one starts.' : t ? (t.revisedDue ? 'To move the date, set the status to Delayed. The first planned date is kept so delays stay visible.' : '') : 'One piece of work, one owner, one due date.',
     body, ok: t ? 'Save changes' : o.before ? 'Add step' : type === 'Approval' ? 'Add approval' : 'Add task',
     onInput: () => {
@@ -197,11 +197,11 @@ function taskForm(o) {
       $('.typeHint', form).style.display = ty === 'Approval' && !t ? '' : 'none';
       const ob = $('.ownerb .fl', form); if (ob) ob.textContent = ty === 'Approval' ? 'Approver' : 'Owner';
       if (!t) $('[data-ok]', form).textContent = o.before ? 'Add step' : ty === 'Approval' ? 'Add approval' : 'Add task';
-      if (g !== lastGoal) { lastGoal = g; $('#msBox', form).innerHTML = F('Milestone', msSelect(g, '')); $('#depBox', form).innerHTML = g ? depsHtml(g) : ''; $('#stBox', form).innerHTML = taskStates(g); repKey = null; }
+      if (g !== lastGoal) { lastGoal = g; $('#msBox', form).innerHTML = F('Step', msSelect(g, '')); $('#depBox', form).innerHTML = g ? depsHtml(g) : ''; $('#stBox', form).innerHTML = taskStates(g); repKey = null; }
       syncRepeat();
       const w = [], due = v('due'), gg = M.g[g], mm = M.m[v('milestone')];
       if (due && due < S.today && !t) w.push('This due date is already in the past.');
-      if (due && mm && due > mm.due) w.push('This is due after its milestone, ' + mm.title + ' (' + fmtL(mm.due) + ').');
+      if (due && mm && due > mm.due) w.push('This is due after its step, ' + mm.title + ' (' + fmtL(mm.due) + ').');
       else if (due && gg && due > gg.target) w.push('This is due after the goal\'s target date, ' + fmtL(gg.target) + '.');
       warn(w);
     },
@@ -237,7 +237,7 @@ function chainForm(o) {
   const gid = o.goal || ''; let steps = L.list((S.base.settings || {}).approvalChain); if (!steps.length) steps = ['Head office', 'Business Head', 'Finance'];
   const firstOf = team => { const p = S.base.people.find(x => x.team === team && x.active !== false); return p ? p.person : ''; };
   const reqOptions = g => tasksOf(g).filter(x => x.type !== 'Approval').sort(byKey(x => x.currentDeadline || '9')).map(x => [x.id, x.title + (x.done ? ' (done)' : ' · due ' + fmt(x.currentDeadline))]);
-  const goalBits = g => '<div class="row2">' + F('Milestone', inSelect('milestone', msOf(g).map(m => [m.id, m.title + ' · ' + fmt(m.due)]), o.milestone || '', 'Not in a milestone')) +
+  const goalBits = g => '<div class="row2">' + F('Step', inSelect('milestone', msOf(g).map(m => [m.id, m.title + ' · ' + fmt(m.due)]), o.milestone || '', 'Not under a step')) +
     F('Starts when this is done', inSelect('requestId', reqOptions(g), '', 'Nothing, send it now'), 'optional') + '</div>' + itemStates(M.g[g], M.m[o.milestone] ? M.m[o.milestone].statesEff : null);
   const body = F('What needs approving?', inText('subject', '', 'e.g. Warehouse lease')) +
     (o.goal ? '' : F('Goal', inSelect('goal', goalOptions(), '', 'Pick a goal'))) +
@@ -277,11 +277,11 @@ function setHeadForm(st) {
 function confirmDelete(kind, rec) {
   const copy = {
     task: { t: 'Delete this ' + (rec.type === 'Approval' ? 'approval' : 'task') + '?', i: '<b>' + esc(rec.title) + '</b> will be removed. Any task waiting on it stops waiting. This cannot be undone.', a: 'removeTask', done: 'Deleted' },
-    ms: { t: 'Delete this milestone?', i: '<b>' + esc(rec.title) + '</b> will be removed. Its tasks are kept and move to "Not in a milestone".', a: 'removeMilestone', done: 'Milestone deleted' },
-    goal: { t: 'Delete this goal?', i: '<b>' + esc(rec.title) + '</b> and all its milestones and tasks will be removed. If work has started, mark it as Dropped instead so the record is kept.', a: 'removeGoal', done: 'Goal deleted' }
+    ms: { t: 'Delete this step?', i: '<b>' + esc(rec.title) + '</b> will be removed. Its tasks are kept and move to "Not under a step".', a: 'removeMilestone', done: 'Step deleted' },
+    goal: { t: 'Delete this goal?', i: '<b>' + esc(rec.title) + '</b> and all its steps and tasks will be removed. If work has started, mark it as Dropped instead so the record is kept.', a: 'removeGoal', done: 'Goal deleted' }
   }[kind];
   openDialog({ title: copy.t, intro: copy.i, body: '', ok: copy.t.replace('?', '').replace('this ', ''), danger: true,
-    onSubmit: () => save(copy.a, { id: rec.id }).then(() => { if (kind === 'task') closeSheet(); if (kind === 'goal') location.hash = 'today'; return copy.done; }) });
+    onSubmit: () => save(copy.a, { id: rec.id }).then(() => { if (kind === 'task') closeSheet(); if (kind === 'goal') location.hash = 'home'; return copy.done; }) });
 }
 function setConf(on, quiet) {
   snapPrev(); S.showConf = on; sess('gt.showConf', on ? '1' : null); recompute();

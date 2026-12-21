@@ -23,7 +23,8 @@ const sess = (k, v) => { try { if (v === undefined) return window.sessionStorage
 const S = {
   base: null, today: '', v: '', passcode: store.get(LS.pass) || '', who: store.get(LS.who) || '',
   showConf: sess('gt.showConf') === '1', // confidential goals stay hidden unless someone asks to see them, until the tab closes
-  route: { name: 'today' }, sheet: '', sheetMode: '', stateSel: {}, work: { seg: 'nudge', person: '', q: '', state: '' },
+  route: { name: 'home' }, sheet: '', sheetMode: '', work: { seg: 'na', person: '', q: '', state: '', all: false },
+  g: null, kind: '', ltab: 'na', gf: 'Active', gown: '', jump: null, sideOver: false, flashK: null, flashT: 0,
   prev: null, lastGoal: '', saving: 0, loadedAt: null, offline: false, storyAll: {}, lastLocal: 0
 };
 let D = null, M = { t: {}, g: {}, m: {} };
@@ -35,7 +36,6 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
 const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYF = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-const AV = ['#3B5BDB', '#0C8599', '#2B8A3E', '#E8590C', '#C2255C', '#7048E8', '#1971C2', '#5C940D', '#D9480F', '#9C36B5'];
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const P = d => { const p = String(d).split('-'); return { y: +p[0], m: +p[1], d: +p[2] }; };
@@ -50,12 +50,13 @@ const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
 const byKey = f => (a, b) => { const x = f(a), y = f(b); return x < y ? -1 : x > y ? 1 : 0; };
 const clone = o => JSON.parse(JSON.stringify(o));
 const initials = n => { const p = String(n || '?').replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
-const hue = n => { let h = 0; String(n).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return AV[h % AV.length]; };
-const avatar = (n, s) => '<span class="av" style="width:' + s + 'px;height:' + s + 'px;font-size:' + Math.round(s * .4) + 'px;background:' + hue(n) + '" aria-hidden="true">' + esc(initials(n)) + '</span>';
+// people are neutral grey discs: colour is kept for health
+const avatar = (n, s) => '<span class="av" style="width:' + s + 'px;height:' + s + 'px;font-size:' + Math.max(11, Math.round(s * .4)) + 'px" aria-hidden="true">' + esc(initials(n)) + '</span>';
 const who = (n, s) => n ? '<span class="who">' + avatar(n, s || 24) + '<span>' + esc(n) + '</span></span>' : '<span class="who faint">No owner</span>';
 const firstName = n => String(n || '').split(' ')[0];
 
 const IC = {
+  home: '<path d="M2.5 8 9 2.5 15.5 8v7.5h-13Z"/><path d="M7 15.5V11h4v4.5"/>',
   alert: '<circle cx="9" cy="9" r="7"/><path d="M9 5.5v4.2M9 12.4v.1"/>', check: '<path d="M4.5 9.5l3 3 6-7"/>', clock: '<circle cx="9" cy="9" r="7"/><path d="M9 5v4l2.6 1.6"/>',
   back: '<path d="M11 4L6 9l5 5"/>', plus: '<path d="M9 4v10M4 9h10"/>', lock: '<rect x="4" y="8" width="10" height="7" rx="2"/><path d="M6.5 8V6a2.5 2.5 0 0 1 5 0v2"/>',
   eye: '<path d="M1.8 9S4.5 4 9 4s7.2 5 7.2 5-2.7 5-7.2 5-7.2-5-7.2-5z"/><circle cx="9" cy="9" r="2.2"/>', flag: '<path d="M4 16V2.5M4 3h9l-2 3 2 3H4"/>', link: '<path d="M7.5 10.5l3-3M6 8.5L4.5 10a2.5 2.5 0 0 0 3.5 3.5L9.5 12M12 9.5l1.5-1.5A2.5 2.5 0 0 0 10 4.5L8.5 6"/>',
@@ -82,6 +83,7 @@ function recompute() {
   }
   M = { t: {}, g: {}, m: {} };
   D.tasks.forEach(t => { M.t[t.id] = t; }); D.goals.forEach(g => { M.g[g.id] = g; }); D.milestones.forEach(m => { M.m[m.id] = m; });
+  buildModel();
 }
 function fromServer(d, v) {
   S.base = { goals: d.goals || [], goalStates: d.goalStates || [], milestones: d.milestones || [], tasks: d.tasks || [], people: d.people || [], updates: d.updates || [], settings: d.settings || {} };
@@ -178,7 +180,7 @@ function save(action, data) {
       fromServer(j.data, j.v); keepCopy(j.data, j.v); replayPending();
       if (JSON.stringify(S.base) !== shown) {
         recompute();
-        // let the ring and tick animations finish before drawing the Sheet's copy
+        // let the tick animation finish before drawing the Sheet's copy
         setTimeout(refresh, Math.max(0, 1000 - (Date.now() - S.lastLocal)));
       }
     }).catch(e => {

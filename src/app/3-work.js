@@ -1,132 +1,55 @@
 
-// ================================================================ Work
+// ================================================================ Work: every open task across the active goals
+function workRows() {
+  const all = D.tasks.filter(t => !t.cancelled && actGoal(M.g[t.goal])).map(t => ({ t, s: ts(t), d: t.daysLeft === null ? 999 : t.daysLeft }));
+  const open = all.filter(x => !x.t.done), na = {}; actionItems().forEach(x => { na[x.t.id] = 1; });
+  return { all, open, na: open.filter(x => na[x.t.id]), week: open.filter(x => x.d <= 7), done: all.filter(x => x.t.done) };
+}
 function viewWork() {
-  const w = S.work, inSt = t => !w.state || (t.statesEff || []).indexOf(w.state) >= 0;
-  const open = D.tasks.filter(t => isActive(t.goal) && !t.done && inSt(t)), att = attention().filter(inSt), doneL = D.tasks.filter(t => t.done && !t.cancelled && isActive(t.goal) && inSt(t));
-  const soon = open.filter(t => t.daysLeft !== null && t.daysLeft <= 7);
-  const segs = [['nudge', 'Needs a nudge', att.length], ['week', 'Due this week', soon.length], ['open', 'All open', open.length], ['done', 'Done', doneL.length]];
-  let list = w.seg === 'nudge' ? att : w.seg === 'week' ? soon : w.seg === 'done' ? doneL : open;
-  if (w.person) list = list.filter(t => t.owner === w.person);
-  if (w.q) { const q = w.q.toLowerCase(); list = list.filter(t => (t.title + ' ' + t.owner + ' ' + (M.g[t.goal] || {}).title + ' ' + t.team).toLowerCase().indexOf(q) >= 0); }
-  if (w.seg === 'done') list = list.slice().sort(byKey(t => t.doneOn || '')).reverse();
-  else if (w.seg !== 'nudge') list = list.slice().sort(byKey(t => t.currentDeadline || '9'));
-  const owners = uniq(open.map(t => t.owner).concat(w.person ? [w.person] : [])).sort();
-  const late = t => t.lateText || t.status === 'Blocked' || t.overdueBy > 0;
-  const groups = w.seg === 'done' ? [['Done', list]] : w.seg === 'nudge' ? [['Waiting on someone', list]] : [['Late or stuck', list.filter(late)], ['This week', list.filter(t => !late(t) && t.daysLeft !== null && t.daysLeft <= 7)], ['Later', list.filter(t => !late(t) && (t.daysLeft === null || t.daysLeft > 7))]];
-  const used = uniq([].concat.apply([], active().map(g => g.states || [])));
-  const states = allStates().filter(x => used.indexOf(x) >= 0);
-  return '<section class="hero"><div class="eyebrow">Every task across every goal</div><h1>' + (att.length ? word(att.length) + (att.length === 1 ? ' thing is' : ' things are') + ' waiting on someone.' : 'Nothing is waiting on anyone.') + '</h1>' +
-    '<div class="gacts"><button class="btn primary sm" type="button" data-act="addtask">' + icon('plus', 15) + 'Add task</button><button class="btn sm" type="button" data-act="addchain">' + icon('approve', 15) + 'Approval chain</button></div></section>' +
-    '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:22px;align-items:center"><div class="seg" role="tablist" aria-label="Which tasks">' + segs.map(s => '<button type="button" role="tab" aria-selected="' + (w.seg === s[0]) + '" class="' + (w.seg === s[0] ? 'on' : '') + '" data-seg="' + s[0] + '">' + s[1] + '<span class="c num">' + s[2] + '</span></button>').join('') + '</div>' +
-    '<div class="wfilters">' + (states.length > 1 ? '<select class="select" id="wstate" aria-label="State"><option value="">All states</option>' + states.map(x => '<option' + (w.state === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' : '') +
-    '<label class="search"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="wq" type="search" placeholder="Search tasks, people, goals" value="' + esc(w.q) + '" aria-label="Search tasks"></label></div></div>' +
-    (owners.length ? '<div class="faces" role="group" aria-label="Filter by person"><button class="face' + (!w.person ? ' on' : '') + '" type="button" data-person="" title="Everyone" aria-pressed="' + !w.person + '" style="width:36px;height:36px;display:grid;place-items:center;background:var(--soft);font-size:12px;font-weight:600">All</button>' + owners.map(n => '<button class="face' + (w.person === n ? ' on' : '') + '" type="button" data-person="' + esc(n) + '" title="' + esc(n) + '" aria-label="' + esc(n) + '" aria-pressed="' + (w.person === n) + '">' + avatar(n, 32) + '</button>').join('') + '</div>' : '') +
-    (phone() && list.length && w.seg !== 'done' && !store.get('gt.swiped') ? '<p class="swhint">' + icon('arrow', 14) + 'Swipe a task right to finish it, or left to nudge its owner.</p>' : '') +
-    (w.person ? '<p style="margin-top:10px" class="muted">Showing work owned by <b style="color:var(--ink)">' + esc(w.person) + '</b>. <button class="linkb" type="button" data-person="">Show everyone</button></p>' : '') +
-    '<div class="card" style="margin-top:18px;overflow:hidden">' + (list.length ? groups.filter(gr => gr[1].length).map(gr => '<div class="wgroup"><h3>' + gr[0] + ' · ' + gr[1].length + '</h3>' + gr[1].map(t => row(t, true)).join('') + '</div>').join('')
-      : '<p style="padding:40px;text-align:center" class="muted">' + (D.tasks.length ? 'Nothing here. Try another filter.' : 'No tasks yet. Open a goal and add the work behind each milestone.') + '</p>') + '</div>';
+  const w = S.work, R = workRows(), seg = R[w.seg] ? w.seg : 'na';
+  const SEG = [['na', 'Needs action'], ['week', 'Due this week'], ['open', 'All open'], ['done', 'Done']];
+  const inSt = x => !w.state || (x.t.statesEff || []).indexOf(w.state) >= 0;
+  let rows = R[seg].filter(x => (!w.person || x.t.owner === w.person) && inSt(x));
+  if (w.q) { const q = w.q.toLowerCase(); rows = rows.filter(x => (x.t.title + ' ' + x.t.owner + ' ' + (M.g[x.t.goal] || {}).title + ' ' + x.t.team + ' ' + (x.t.states || []).join(' ')).toLowerCase().indexOf(q) >= 0); }
+  rows.sort(seg === 'done' ? (a, b) => (b.t.doneOn || '').localeCompare(a.t.doneOn || '') : (a, b) => RANK[b.s.tone] - RANK[a.s.tone] || a.d - b.d);
+  const who = uniq(R.open.map(x => x.t.owner).concat(w.person ? [w.person] : [])).sort();
+  const used = uniq([].concat.apply([], D.goals.filter(g => g.state === 'Active').map(g => g.states || []))), states = allStates().filter(x => used.indexOf(x) >= 0);
+  const head = pageHead('Work', [[R.na.length, 'need action', '', 'data-wseg="na"', 'Nothing needs action'], [R.week.length, 'due this week', 'warn', 'data-wseg="week"', 'Nothing due this week'], [R.open.length, 'open', '', 'data-wseg="open"']],
+    '<div class="acts"><button class="btn sm" type="button" data-act="addchain">+ Approval chain</button><button class="btn pri sm" type="button" data-act="addtask">+ Add task</button></div>');
+  if (!R.all.length) return head + '<section class="card fr"><h2>Nothing to do yet</h2><p>Work shows every open task across your goals once a goal has tasks.</p><div class="acts left"><button class="btn pri" type="button" data-act="plan">Plan a goal</button><a class="btn" href="#goals">Open a goal</a></div></section>';
+  const CAP = 150, shown = rows.slice(0, w.all ? rows.length : CAP);
+  return head + '<section class="card"><div class="tb"><div class="segs" role="group" aria-label="Show">' + SEG.map(x => '<button class="seg' + (seg === x[0] ? ' on' : '') + '" type="button" data-wseg="' + x[0] + '" aria-pressed="' + (seg === x[0]) + '">' + x[1] + ' <small class="num">' + R[x[0]].length + '</small></button>').join('') + '</div>' +
+    '<div class="tbr">' + selectF('wwho', 'Person', [['', 'Everyone']].concat(who), w.person || '') + (states.length > 1 ? selectF('wstate', 'State', [['', 'All states']].concat(states), w.state || '') : '') +
+    '<label class="search"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="wq" type="search" placeholder="Search" value="' + esc(w.q) + '" aria-label="Search tasks, people and goals"></label></div></div>' +
+    (shown.length ? shown.map(x => {
+      const t = x.t, g = M.g[t.goal], st = x.s.txt === 'Not started' ? '' : x.s.txt, done = t.done;
+      return '<div class="wr" data-row="' + esc(t.id) + '"><div class="wt">' + (st ? '<span class="s ' + x.s.tone + '">' + esc(st) + '</span>' : '') + '<button class="wn" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m">' + esc(where(t, true)) + stagM(t) + '</span></div>' +
+        '<div class="wo">' + (t.owner ? avatar(t.owner, 30) : '') + '<span>' + esc(t.owner || 'No owner') + '<small>' + esc(t.team || '') + '</small></span></div><div class="wd num">' + (done ? 'done ' + fmt(t.doneOn) : t.currentDeadline ? fmt(t.currentDeadline) : '–') + '</div>' +
+        (done ? '<span></span>' : '<span class="wb">' + (x.s.wait ? '' : doneBtn(t)) + (t.owner ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
+    }).join('') + (rows.length > shown.length ? '<div class="seeall pad"><span class="m">' + (rows.length - shown.length) + ' more</span><button class="btn sm" type="button" data-act="workall">Show all ' + rows.length + '</button></div>' : '')
+      : '<p class="clear pad">Nothing here' + (w.person ? ' for ' + esc(w.person) : '') + (w.state ? ' in ' + esc(w.state) : '') + (w.q ? ' matching "' + esc(w.q) + '"' : '') + '.</p>') + '</section>';
 }
 
-// ================================================================ Horizon (calendar)
-// Open approvals and overdue work, at their current deadline. Tap one to open it.
-// Used on the Horizon bars and on a goal's journey line.
-function markList(list) {
-  return list.filter(t => !t.done && !t.cancelled && t.currentDeadline && (t.type === 'Approval' || t.overdueBy > 0));
-}
-function markTip(t) {
-  const ap = t.type === 'Approval', od = t.overdueBy > 0;
-  return (ap ? 'Approval: ' : '') + t.title + (ap ? (t.owner ? ', with ' + t.owner : ', no approver yet') + ' (' + t.status.toLowerCase() + ')' : t.owner ? ', ' + t.owner : '') +
-    (od ? ', ' + plural(t.overdueBy, 'day') + ' late' : ', due ' + fmt(t.currentDeadline));
-}
-function mark1(t, left, extra) {
-  const ap = t.type === 'Approval', od = t.overdueBy > 0, tip = markTip(t);
-  return '<button class="hm' + (ap ? ' ap' : '') + (od ? ' od' : '') + '" type="button" data-open="' + esc(t.id) + '" style="left:' + left.toFixed(2) + '%' + (extra || '') + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + (od ? '<span class="d">+' + t.overdueBy + 'd</span>' : '') + '</button>';
-}
-function marks(g, x) {
-  return markList(D.tasks.filter(t => t.goal === g.id)).map(t => mark1(t, x(t.currentDeadline))).join('');
-}
-// On the journey line: a marker that would sit on a milestone or the Today dot moves just beside
-// it, on the line; markers closer than 14px become one marker with a count, which lists them when
-// tapped. A days-late label sits
-// on the left (the past side) when there is room, else on the right, else only in the tooltip.
-function journeyMarks(list, x, stations) {
-  const vw = window.innerWidth || 1280, small = vw <= 600;
-  const w = Math.max(200, Math.min(vw, 1280) - 2 * Math.max(16, vw * 0.03) - (small ? 68 : 124));
-  const groups = [], spx = stations.map(s => s / 100 * w);
-  markList(list).sort(byKey(t => t.currentDeadline)).forEach(t => {
-    const p = x(t.currentDeadline), at = p / 100 * w;
-    const near = spx.filter(s => Math.abs(s - at) < 18).sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0];
-    const side = near === undefined ? 0 : at <= near ? -1 : 1, px = at + side * 19, last = groups[groups.length - 1];
-    if (last && px - last.px < 14) last.ts.push(t); else groups.push({ p: p, px: px, side: side, ts: [t] });
-  });
-  const edge = small ? -30 : -58, room = 46, clear = (a, b) => !spx.some(s => s > a - 9 && s < b + 9);
-  return groups.map((gr, i) => {
-    const ts = gr.ts, late = Math.max.apply(null, ts.map(t => t.overdueBy || 0)), prev = groups[i - 1], next = groups[i + 1];
-    const leftOk = gr.side <= 0 && gr.px - room > edge && (!prev || gr.px - prev.px > room) && clear(gr.px - room, gr.px - 8);
-    const rightOk = (!next || next.px - gr.px > room) && clear(gr.px + 8, gr.px + room);
-    const lab = late > 0 && (leftOk || rightOk) ? '<span class="d">+' + late + 'd</span>' : '';
-    const cls = 'hm' + (ts.length > 1 ? ' many' : '') + (lab && !leftOk ? ' r' : '') + (ts.some(t => t.type === 'Approval') ? ' ap' : '') + (late > 0 ? ' od' : '');
-    const style = 'left:' + gr.p.toFixed(2) + '%' + (gr.side ? ';margin-left:' + gr.side * 19 + 'px' : '');
-    if (ts.length === 1) { const tip = markTip(ts[0]); return '<button class="' + cls + '" type="button" data-open="' + esc(ts[0].id) + '" style="' + style + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + lab + '</button>'; }
-    const tip = ts.length + ' items: ' + ts.map(markTip).join('; ');
-    return '<button class="' + cls + '" type="button" data-marks="' + esc(ts.map(t => t.id).join(',')) + '" aria-haspopup="menu" style="' + style + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + ts.length + lab + '</button>';
-  }).join('');
-}
-const APL = '<span class="apl">' + icon('approve', 13) + 'Approval</span> ';
-function viewHorizon() {
-  const goals = active();
-  const head = '<section class="hero"><div class="eyebrow">The horizon</div><h1>Every goal on one line of time.</h1><p class="lede">Each bar runs from a goal\'s start to its flag. The coloured part is work done; if it trails the Today line, the goal is behind pace.</p>' +
-    '<div class="hzkey"><span><i class="k s"></i>Milestone</span><span><i class="k hm ap"></i>Approval</span><span><i class="k hm od"></i>Overdue, with days late</span></div></section>';
-  if (!goals.length) return head + '<div class="card empty" style="margin-top:26px"><h3>No goals in motion</h3><p>Plan a goal and it shows here as a bar from its start to its target date.</p><div class="acts"><button class="btn primary" type="button" data-act="plan">' + icon('plus', 15) + 'Plan a new goal</button></div></div>';
-  const s0 = goals.reduce((m, g) => g.start && g.start < m ? g.start : m, S.today), e0 = goals.reduce((m, g) => g.target > m ? g.target : m, S.today);
-  const a = P(s0), b = P(e0), months = [];
-  let y = a.y, mo = a.m;
-  while ((y < b.y || (y === b.y && mo <= b.m)) && months.length < 48) { months.push([y, mo]); mo++; if (mo > 12) { mo = 1; y++; } }
-  const first = months[0][0] + '-' + String(months[0][1]).padStart(2, '0') + '-01';
-  const lm = months[months.length - 1], last = (lm[1] === 12 ? lm[0] + 1 : lm[0]) + '-' + String(lm[1] === 12 ? 1 : lm[1] + 1).padStart(2, '0') + '-01';
-  const span = Math.max(1, L.diff(last, first)), x = d => clamp(L.diff(d, first) / span * 100, 0, 100);
-  const lanes = goals.map((g, i) => {
-    const ms = D.milestones.filter(m => m.goal === g.id), st = g.start || S.today, w = Math.max(.5, x(g.target) - x(st));
-    return '<div class="lane"><a class="lt" href="#goal-' + esc(g.id) + '">' + ring(g, 34, { center: false, now: false }) + '<span>' + esc(g.title) + '<small>' + esc(say(g).t) + '</small></span></a><div class="lb">' +
-      '<div class="bar2 tone-' + tone(g.health) + '" style="left:' + x(st).toFixed(2) + '%;width:' + w.toFixed(2) + '%;--w:' + (g.pct || 0) + '%;--i:' + i + '"><i></i></div>' +
-      ms.map(m => '<a class="s' + (m.done ? ' done' : '') + '" href="#goal-' + esc(g.id) + '" style="left:' + x(m.due).toFixed(2) + '%" title="' + esc(m.title + ', ' + (m.done ? 'done' : 'by ' + fmt(m.due))) + '" aria-label="' + esc(m.title) + '"></a>').join('') +
-      marks(g, x) +
-      '<span class="tg" style="left:' + x(g.target).toFixed(2) + '%" title="Target ' + fmt(g.target) + '"><svg width="14" height="30" viewBox="0 0 22 48" aria-hidden="true"><path d="M2 2v46" stroke="currentColor" stroke-width="3"/><path d="M3 3h15l-3.5 5L18 13H3z" fill="currentColor"/></svg></span></div></div>';
-  }).join('');
-  const items = [];
-  for (let i = 0; i < 35; i++) { const d = L.addDays(S.today, i); eventsOn(d).forEach(e => items.push(Object.assign({ d }, e))); }
-  const overdue = D.tasks.filter(t => !t.done && t.overdueBy > 0 && isActive(t.goal)).sort(byKey(t => t.currentDeadline));
-  const wk = d => { const n = L.diff(d, S.today); return n < 7 ? 'This week' : n < 14 ? 'Next week' : 'In ' + Math.floor(n / 7) + ' weeks'; };
-  let lastW = '', ag = '';
-  if (overdue.length) ag += '<div class="wk" style="color:var(--bad-ink)">Overdue</div>' + overdue.map(t => '<button class="ag" type="button" data-open="' + esc(t.id) + '"><span class="dt">' + DAYN[dow(t.currentDeadline)] + ' ' + fmt(t.currentDeadline) + '</span><span>' + (t.type === 'Approval' ? APL : '') + esc(t.title) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[t.goal].title) + (t.owner ? ' · ' + (t.type === 'Approval' ? 'with ' : '') + esc(t.owner) : '') + '</span></span><span class="st tone-bad">' + esc(t.lateText || 'Overdue') + '</span></button>').join('');
-  items.forEach(e => {
-    const w = wk(e.d); if (w !== lastW) { ag += '<div class="wk">' + w + '</div>'; lastW = w; }
-    const inner = '<span class="dt">' + DAYN[dow(e.d)] + ' ' + fmt(e.d) + '</span><span>' + (e.k === 'goal' ? '<b>⚑ ' + esc(e.t) + '</b>' : e.k === 'ms' ? '<b>◆ ' + esc(e.t) + '</b>' : (e.a ? APL : '') + esc(e.t)) + '<span class="faint" style="display:block;font-size:13px">' + esc(M.g[e.g].title) + (e.id && M.t[e.id].owner ? ' · ' + (e.a ? 'with ' : '') + esc(M.t[e.id].owner) : '') + '</span></span>' + (e.id ? '<span class="st tone-' + stTone(M.t[e.id].status) + '">' + esc(M.t[e.id].status) + '</span>' : '<span></span>');
-    ag += e.id ? '<button class="ag" type="button" data-open="' + esc(e.id) + '">' + inner + '</button>' : '<a href="#goal-' + esc(e.g) + '">' + inner + '</a>';
-  });
-  return head + '<div class="card hz" style="margin-top:26px"><div class="in"><div class="months" style="grid-template-columns:repeat(' + months.length + ',minmax(0,1fr))">' + months.map((m, i) => '<div' + (phone() ? ' title="' + MONTH[m[1] - 1] + ' ' + m[0] + '"' : '') + '>' + (phone() ? MON[m[1] - 1].slice(0, months.length > 8 ? 1 : 3) : MON[m[1] - 1] + (m[1] === 1 || i === 0 ? ' ' + m[0] : '')) + '</div>').join('') + '</div>' +
-    '<div style="position:relative">' + lanes + '<div class="hzl"><div class="todayl" style="left:' + x(S.today).toFixed(2) + '%"><span>Today</span></div></div></div></div></div>' +
-    '<div class="sec"><h2>Coming up in the next five weeks</h2></div><div class="card agenda">' + (ag || '<p class="muted" style="padding:20px 0">Nothing due.</p>') + '</div>';
-}
-
-// ================================================================ People
+// ================================================================ People: who is carrying what
 function viewPeople() {
-  const teams = teamOrder();
-  const open = D.tasks.filter(t => isActive(t.goal) && !t.done);
+  const teams = teamOrder(), ppl = S.base.people;
+  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => ({ t, s: ts(t) }));
+  const live = ppl.filter(p => p.active !== false), lateTeams = uniq(live.filter(p => openOf(p.person).some(x => x.s.tone === 'bad')).map(p => p.team));
+  const head = pageHead('People', [[live.length, live.length === 1 ? 'person' : 'people'], [lateTeams.length, lateTeams.length === 1 ? 'team has late work' : 'teams have late work', 'bad', '', 'No late work']],
+    '<div class="acts"><button class="btn sm" type="button" data-addteam="1">Add a team</button><button class="btn pri sm" type="button" data-addperson="">Add person</button></div>');
+  if (!ppl.length) return head + '<section class="card fr"><h2>Add your people</h2><p>Add the people who own tasks and approvals, with their team and the states they work in. They then show up in every owner and approver list.</p><div class="acts left"><button class="btn pri" type="button" data-addperson="">Add your people</button></div></section>';
   const heads = allStates().filter(x => x !== 'Head office');
-  return '<section class="hero"><div class="eyebrow">People</div><h1>Who is carrying what.</h1><p class="lede">Each bar is one open task. Red ones are late or blocked. Tap a person to see their work, role and states.</p>' +
-    '<div class="gacts"><button class="btn primary sm" type="button" data-addperson="">' + icon('plus', 15) + 'Add person</button><button class="btn sm" type="button" data-addteam="1">' + icon('HR', 15) + 'Add a team</button></div></section>' +
-    '<div class="teams" style="margin-top:26px">' + teams.map((tm, i) => {
-      const ppl = S.base.people.filter(p => p.team === tm).sort((a, b) => (a.active === false) - (b.active === false) || (a.person < b.person ? -1 : 1));
-      const live = ppl.filter(p => p.active !== false).length;
-      return '<section class="card team rise" style="--i:' + i + '"><h3>' + esc(tm) + '<span class="faint" style="font-weight:500">' + live + '</span></h3>' + (ppl.length ? '' : '<p class="faint" style="font-size:14px;margin:4px 0 8px">Nobody in this team yet.</p>') + ppl.map(p => {
-        const mine = open.filter(t => t.owner === p.person), bad = mine.filter(t => t.lateText || t.status === 'Blocked').length;
-        return '<button class="pp' + (p.active === false ? ' off' : '') + '" type="button" data-personcard="' + esc(p.person) + '">' + avatar(p.person, 36) + '<span><span class="nm">' + esc(p.person) + '</span><span class="rl" style="display:block">' + (p.active === false ? 'No longer active' : p.state ? 'Head of ' + esc(p.state) : esc(p.role || '')) + '</span></span>' +
-          '<span class="load" role="img" aria-label="' + plural(mine.length, 'open task') + (bad ? ', ' + bad + ' late or blocked' : '') + '">' + mine.slice(0, 8).map((t, k) => '<i class="' + (k < bad ? 'bad' : 'on') + '"></i>').join('') + (mine.length > 8 ? '<span class="faint" style="font-size:12px">+' + (mine.length - 8) + '</span>' : '') + (mine.length ? '' : '<span class="faint" style="font-size:12.5px">Free</span>') + '</span></button>';
-      }).join('') + '<button class="addp" type="button" data-addperson="' + esc(tm) + '">' + icon('plus', 15) + 'Add to ' + esc(tm) + '</button></section>';
-    }).join('') + '</div>' +
-    '<div class="sec"><h2>State heads</h2><span class="aside">Suggested as owner when a task is repeated in each state</span></div><div class="card" style="padding:10px"><div class="heads">' +
-    heads.map(x => { const h = stateHead(x); return '<button type="button" data-act="sethead" data-s="' + esc(x) + '">' + (h ? avatar(h.person, 32) : '<span class="av" style="width:32px;height:32px;background:var(--soft);color:var(--faint);font-size:12px">' + esc(L.stateCode(x)) + '</span>') + '<span><b>' + esc(x) + '</b><span class="s">' + (h ? esc(h.person + (h.team ? ' · ' + h.team : '')) : 'No head yet') + '</span></span></button>'; }).join('') + '</div></div>';
+  return head + '<p class="bkey"><span>Each bar is one open task:</span><span><span class="bars" aria-hidden="true"><i class="bad"></i></span>late</span><span><span class="bars" aria-hidden="true"><i class="warn"></i></span>due in 3 days or waiting too long</span><span><span class="bars" aria-hidden="true"><i></i></span>on time</span></p>' +
+    teams.map(tm => {
+      const list = ppl.filter(p => p.team === tm).sort((a, b) => (a.active === false) - (b.active === false) || (a.person < b.person ? -1 : 1));
+      return '<section class="tm"><h2>' + esc(tm) + ' <small class="num">' + list.filter(p => p.active !== false).length + '</small></h2><div class="pc">' +
+        list.map(p => { const o = openOf(p.person), late = o.filter(x => x.s.tone === 'bad').length;
+          return '<button class="pcard' + (p.active === false ? ' off' : '') + '" type="button" data-personcard="' + esc(p.person) + '">' + avatar(p.person, 30) + '<span class="pn"><b>' + esc(p.person) + '</b><small>' + esc(p.active === false ? 'No longer active' : p.state ? 'Head of ' + p.state + (p.role ? ' · ' + p.role : '') : p.role || '') + '</small>' + (L.list(p.states).length ? '<small>' + esc(L.list(p.states).join(', ')) + '</small>' : '') + '</span>' +
+            '<span class="ld">' + (o.length ? '<span class="bars" aria-hidden="true">' + o.slice(0, 24).map(x => '<i class="' + (x.s.tone === 'bad' ? 'bad' : x.s.tone === 'warn' ? 'warn' : '') + '"></i>').join('') + '</span><small>' + plural(o.length, 'open task') + (late ? ' · <em class="bad">' + late + ' late</em>' : '') + '</small>' : '<small>Free: nothing open</small>') + '</span></button>'; }).join('') +
+        '<button class="pcard addp" type="button" data-addperson="' + esc(tm) + '">+ Add to ' + esc(tm) + '</button></div></section>';
+    }).join('') +
+    '<section class="tm"><h2>State heads <small>suggested as owner when a task is repeated in each state</small></h2><div class="card heads">' +
+    heads.map(x => { const h = stateHead(x); return '<button type="button" data-act="sethead" data-s="' + esc(x) + '">' + (h ? avatar(h.person, 30) : '<span class="av av0">' + esc(L.stateCode(x)) + '</span>') + '<span><b>' + esc(x) + '</b><span class="s">' + (h ? esc(h.person + (h.team ? ' · ' + h.team : '')) : 'No head yet') + '</span></span></button>'; }).join('') + '</div></section>';
 }
 
 // ================================================================ the side sheet: task, person, team
@@ -176,7 +99,7 @@ function taskSheet() {
     '<div><dt>Due</dt><dd>' + esc(fmtL(t.currentDeadline)) + (t.revisedDue ? ' <s class="faint" title="First planned date">' + esc(fmt(t.due)) + '</s>' : '') + '</dd></div>' + (t.done && !t.cancelled ? '<div><dt><label for="doneOnIn">' + (t.type === 'Approval' ? 'Approved on' : 'Finished on') + '</label></dt><dd><input type="date" id="doneOnIn" class="dinp" value="' + esc(t.doneOn || S.today) + '" max="' + esc(S.today) + '" data-id="' + esc(t.id) + '"><span class="faint" style="display:block;font-size:12px;margin-top:3px">' + (t.delayedBy > 0 ? plural(t.delayedBy, 'day') + ' after its ' + (t.revisedDue ? 'first planned' : 'due') + ' date. ' : 'On time. ') + 'Change it if it was finished earlier.</span></dd></div>' : '<div><dt>Starts</dt><dd>' + esc(t.start ? fmtL(t.start) : '—') + '</dd></div>') +
     (g && (g.states || []).length ? '<div><dt>States</dt><dd>' + esc(t.states.length ? t.states.join(', ') : g.states.length > 1 ? 'All ' + g.states.length + ' of the goal\'s states' : g.states[0]) + '</dd></div>' : '') +
     '<div><dt>Supporting teams</dt><dd>' + esc((t.supportingTeams || []).join(', ') || '—') + '</dd></div><div><dt>In this status</dt><dd>' + (t.statusSince ? esc(fmt(t.statusSince)) + (t.statusDays ? ' · ' + plural(t.statusDays, 'day') : '') : '—') + '</dd></div></dl>';
-  if (t.link || (m && m.link) || (g && g.link)) b += '<div class="lbl">Files</div><div class="files">' + (t.link ? fileLink(t.link, 'This ' + (t.type === 'Approval' ? 'approval' : 'task') + '\'s ' + linkKind(t.link).replace('Link', 'file')) : '') + (m && m.link ? fileLink(m.link, 'Milestone: ' + m.title) : '') + (g && g.link ? fileLink(g.link, 'Goal: ' + g.title) : '') + '</div>';
+  if (t.link || (m && m.link) || (g && g.link)) b += '<div class="lbl">Files</div><div class="files">' + (t.link ? fileLink(t.link, 'This ' + (t.type === 'Approval' ? 'approval' : 'task') + '\'s ' + linkKind(t.link).replace('Link', 'file')) : '') + (m && m.link ? fileLink(m.link, 'Step: ' + m.title) : '') + (g && g.link ? fileLink(g.link, 'Goal: ' + g.title) : '') + '</div>';
   if (t.remarks) b += '<div class="lbl">Notes</div><div class="note">' + esc(t.remarks) + '</div>';
   if (copies.length) b += '<div class="lbl">Same task in other states</div>' + copies.map(x => '<button class="dep" type="button" data-open="' + esc(x.id) + '"><span>' + esc(x.states.join(', ')) + '<span class="s2">' + esc(x.owner) + ' · due ' + fmt(x.currentDeadline) + '</span></span><span class="tag tone-' + stTone(x.status) + '">' + esc(x.status) + '</span></button>').join('');
   const deps = (t.dependsOn || []).map(id => M.t[id]).filter(Boolean), hiddenDeps = (t.dependsOn || []).filter(id => !M.t[id]).length, after = (t.dependents || []).map(id => M.t[id]).filter(Boolean);
@@ -188,7 +111,7 @@ function taskSheet() {
     (ups.length ? '<div>' + feed(ups, false) + '</div>' : '');
   const canDelete = t.status === 'Not started' || (t.type === 'Approval' && t.status === 'Waiting');
   $('#sheet').innerHTML = '<div class="sh"><span>' + (g ? '<a href="#goal-' + esc(g.id) + '" data-close="sheet">' + esc(g.title) + '</a>' : '') + (m ? ' / ' + esc(m.title) : '') + '</span><button class="x" type="button" data-close="sheet" aria-label="Close">' + icon('x', 18) + '</button></div><div class="sb">' + b + '</div>' +
-    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a step before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
+    '<div class="sf">' + (canDelete ? '<button class="btn sm ghost danger" type="button" data-act="deltask" data-id="' + esc(t.id) + '">' + icon('trash', 15) + 'Delete</button>' : '') + '<div class="r"><button class="btn sm" type="button" data-act="taskbefore" data-id="' + esc(t.id) + '">Add a task before</button><button class="btn sm primary" type="button" data-act="edittask" data-id="' + esc(t.id) + '">' + icon('edit', 15) + 'Edit details</button></div></div>';
 }
 function statusModeForm(t, mode) {
   const copy = {
@@ -228,7 +151,7 @@ function quickStatus(id, to, el) {
     const note = waits.length ? ' It was still waiting on ' + waits.join(', ') + '.' : '';
     if (msNow && msNow.done && !msBefore) {
       const st = $('.stn[data-ms="' + CSS.escape(nt.milestone) + '"]'); if (st) st.classList.add('ripple');
-      confetti(60); toast('Milestone reached: ' + msNow.title + note, { undo });
+      confetti(60); toast('Step done: ' + msNow.title + note, { undo });
     } else if (g && g.state === 'Active' && g.total && g.doneCount === g.total && g.doneCount > gBefore) { confetti(140); toast('Every task in ' + g.title + ' is done. Mark the goal achieved from Edit goal.' + note, { undo }); }
     else toast(nt && nt.done && !nt.cancelled ? (nt.type === 'Approval' ? 'Approved. ' : 'Done. ') + (g ? g.doneCount + ' of ' + g.total + ' tasks in this goal.' : '') + note : '"' + t.title + '" is now ' + to.toLowerCase() + '.', { undo, more: nt && nt.done && !nt.cancelled ? finishedEarlier(id) : null });
   }, e => { S.prev = null; fail(e); });
@@ -268,8 +191,8 @@ function personSheet() {
     const owns = active().filter(g => g.owner === p.person);
     b += '<div style="display:flex;gap:14px;align-items:center;margin:6px 0 14px">' + avatar(p.person, 56) + '<div><h2 style="margin:0">' + esc(p.person) + '</h2><div class="muted">' + esc([p.role, p.team].filter(Boolean).join(' · ')) + (p.active === false ? ' · no longer active' : '') + '</div></div></div>' +
       '<dl class="kv" style="margin-top:6px"><div><dt>Works in</dt><dd>' + esc(L.list(p.states).join(', ') || 'All states') + '</dd></div><div><dt>State head of</dt><dd>' + esc(p.state || '—') + '</dd></div></dl>';
-    if (owns.length) b += '<div class="lbl">Owns ' + plural(owns.length, 'goal') + '</div>' + owns.map(g => '<a class="dep" href="#goal-' + esc(g.id) + '"><span style="display:flex;gap:8px;align-items:center">' + ring(g, 20, { center: false, now: false }) + esc(g.title) + '</span><span class="faint" style="font-size:13px">' + esc(say(g).t) + '</span></a>').join('');
-    b += '<div class="lbl">' + (open.length ? plural(open.length, 'open task') : 'No open tasks') + '</div>' + open.map(t => '<button class="dep" type="button" data-open="' + esc(t.id) + '"><span>' + esc(t.title) + '<span class="s2">' + esc(M.g[t.goal].title) + ' · due ' + fmt(t.currentDeadline) + '</span></span><span class="tag tone-' + stTone(t.status) + '">' + esc(t.status) + '</span></button>').join('');
+    if (owns.length) b += '<div class="lbl">Owns ' + plural(owns.length, 'goal') + '</div>' + owns.map(g => { const pg = PI(g); return '<a class="dep" href="#goal-' + esc(g.id) + '" data-close="sheet"><span>' + esc(g.title) + '<span class="s2">' + (NS(pg) ? 'Step ' + stepNo(pg) + ' of ' + NS(pg) + ', ' + esc(pg.info[stepNo(pg) - 1].m.title) : 'No steps yet') + '</span></span>' + pill(pg.tone) + '</a>'; }).join('');
+    b += '<div class="lbl">' + (open.length ? plural(open.length, 'open task') : 'No open tasks') + '</div>' + open.map(t => { const x = ts(t); return '<button class="dep" type="button" data-open="' + esc(t.id) + '"><span>' + esc(t.title) + '<span class="s2">' + esc(where(t, true)) + stagM(t) + '</span></span><span class="s ' + x.tone + '">' + esc(x.txt) + '</span></button>'; }).join('') + (open.length ? '<div class="acts left" style="margin-top:10px"><button class="btn sm" type="button" data-personwork="' + esc(p.person) + '">See in Work</button>' + nudgeBtn(p.person, 'Nudge ' + p.person) + '</div>' : '');
   }
   if (editing) {
     b += '<form data-form="person" data-orig="' + esc(isNew ? '' : p.person) + '" class="' + (isNew ? '' : 'card') + '" style="' + (isNew ? '' : 'padding:16px;margin-top:18px;box-shadow:none') + '">' + (isNew ? '<h2>Add a person</h2><p class="muted" style="margin:-8px 0 8px">They will show in every owner and approver list, grouped by team.</p>' : '<b>Edit ' + esc(p.person) + '</b>') +
@@ -321,6 +244,6 @@ function saveTeam(f) {
   const n = (f.elements.team.value || '').trim(), out = $('.out', f); if (!n) { f.elements.team.focus(); return; }
   save('addTeam', { team: n }).then(() => {
     closeSheet(); toast(n + ' added. Use "Add to ' + n + '" on its card to add people.');
-    const last = $$('.team'); if (last.length) last[last.length - 1].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+    const last = $$('.tm'); if (last.length > 1) last[last.length - 2].scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
   }, e => { if (!e || !e.cancelled) out.innerHTML = '<div class="msg err" role="alert" style="margin-top:12px">' + esc(e.message || e) + '</div>'; });
 }
