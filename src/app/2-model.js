@@ -71,6 +71,13 @@ function look10(g, p, k) {
 const waitList = t => (t.waitingOn || []).map(id => M.t[id] || { title: 'a confidential task', hidden: true });
 // cannot start until other open work is done: no Nudge or Mark done for it, and its owner is not counted late for it
 const cantStart = t => !t.done && !t.cancelled && waitList(t).length > 0;
+// the open work at the head of what t waits on (in the same goal), and whether any of it is listed in Needs action itself
+const upRoots = t => { const seen = {}, out = []; let st = waitList(t).slice(); while (st.length) { const u = st.pop(); if (!u || u.hidden || seen[u.id]) continue; seen[u.id] = 1; const w = waitList(u); if (!u.done && !u.cancelled && !w.length && u.goal === t.goal) out.push(u); st = st.concat(w); } return out; };
+const listedSelf = u => { const d = u.daysLeft === null ? 999 : u.daysLeft; return ts(u).tone === 'bad' || d <= 3 || troubled(u); };
+// late work that cannot start folds under the item it waits on only when that item is listed (it shows there as "Holding up")
+const folded = t => cantStart(t) && upRoots(t).some(listedSelf);
+// a late row that cannot start says what it waits on
+const waitsNote = t => { if (!cantStart(t) || ts(t).wait) return ''; const w = waitList(t); return '<span class="wtn"><strong>Waits on:</strong> ' + esc(w.slice(0, 2).map(u => u.hidden ? u.title : short(u.title) + (u.owner ? ' (' + u.owner + ')' : '')).join(' · ') + (w.length > 2 ? ' and ' + (w.length - 2) + ' more' : '')) + '</span>'; };
 const waitWords = w => w.length === 1 ? (w[0].hidden ? w[0].title : short(w[0].title)) : plural(w.length, w.every(x => isAppr(x)) ? 'approval' : 'task');
 function ts(t) {
   if (t.cancelled) return { txt: 'Cancelled', tone: 'mute' };
@@ -199,7 +206,7 @@ function where(t, withGoal) {
 const actGoal = g => g && g.state === 'Active';
 function kinds(t, s) {
   const k = [], d = t.daysLeft === null ? 999 : t.daysLeft;
-  if (s.tone === 'bad' && !cantStart(t)) k.push('late');
+  if (s.tone === 'bad' && !folded(t)) k.push('late');
   if (s.tone !== 'bad' && !s.wait && d <= 3) k.push('soon');
   if (isAppr(t) && (t.status === 'Waiting' || waitList(t).some(x => isAppr(x)))) k.push('appr');
   return k;
@@ -210,7 +217,7 @@ function actionItems(kind, gid) {
     if (t.done || t.cancelled || !actGoal(M.g[t.goal]) || (gid && t.goal !== gid)) return;
     const s = ts(t), d = t.daysLeft === null ? 999 : t.daysLeft;
     if (kind) { if (kinds(t, s).indexOf(kind) >= 0) out.push({ t, s, d }); return; }
-    if (s.wait || cantStart(t)) return; // shown as "Holding up" under the item it waits on
+    if (s.wait || folded(t)) return; // shown as "Holding up" under the item it waits on
     if (s.tone === 'bad' || d <= 3 || troubled(t)) out.push({ t, s, d });
   });
   return out;

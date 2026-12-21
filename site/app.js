@@ -298,6 +298,13 @@ function look10(g, p, k) {
 const waitList = t => (t.waitingOn || []).map(id => M.t[id] || { title: 'a confidential task', hidden: true });
 // cannot start until other open work is done: no Nudge or Mark done for it, and its owner is not counted late for it
 const cantStart = t => !t.done && !t.cancelled && waitList(t).length > 0;
+// the open work at the head of what t waits on (in the same goal), and whether any of it is listed in Needs action itself
+const upRoots = t => { const seen = {}, out = []; let st = waitList(t).slice(); while (st.length) { const u = st.pop(); if (!u || u.hidden || seen[u.id]) continue; seen[u.id] = 1; const w = waitList(u); if (!u.done && !u.cancelled && !w.length && u.goal === t.goal) out.push(u); st = st.concat(w); } return out; };
+const listedSelf = u => { const d = u.daysLeft === null ? 999 : u.daysLeft; return ts(u).tone === 'bad' || d <= 3 || troubled(u); };
+// late work that cannot start folds under the item it waits on only when that item is listed (it shows there as "Holding up")
+const folded = t => cantStart(t) && upRoots(t).some(listedSelf);
+// a late row that cannot start says what it waits on
+const waitsNote = t => { if (!cantStart(t) || ts(t).wait) return ''; const w = waitList(t); return '<span class="wtn"><strong>Waits on:</strong> ' + esc(w.slice(0, 2).map(u => u.hidden ? u.title : short(u.title) + (u.owner ? ' (' + u.owner + ')' : '')).join(' · ') + (w.length > 2 ? ' and ' + (w.length - 2) + ' more' : '')) + '</span>'; };
 const waitWords = w => w.length === 1 ? (w[0].hidden ? w[0].title : short(w[0].title)) : plural(w.length, w.every(x => isAppr(x)) ? 'approval' : 'task');
 function ts(t) {
   if (t.cancelled) return { txt: 'Cancelled', tone: 'mute' };
@@ -426,7 +433,7 @@ function where(t, withGoal) {
 const actGoal = g => g && g.state === 'Active';
 function kinds(t, s) {
   const k = [], d = t.daysLeft === null ? 999 : t.daysLeft;
-  if (s.tone === 'bad' && !cantStart(t)) k.push('late');
+  if (s.tone === 'bad' && !folded(t)) k.push('late');
   if (s.tone !== 'bad' && !s.wait && d <= 3) k.push('soon');
   if (isAppr(t) && (t.status === 'Waiting' || waitList(t).some(x => isAppr(x)))) k.push('appr');
   return k;
@@ -437,7 +444,7 @@ function actionItems(kind, gid) {
     if (t.done || t.cancelled || !actGoal(M.g[t.goal]) || (gid && t.goal !== gid)) return;
     const s = ts(t), d = t.daysLeft === null ? 999 : t.daysLeft;
     if (kind) { if (kinds(t, s).indexOf(kind) >= 0) out.push({ t, s, d }); return; }
-    if (s.wait || cantStart(t)) return; // shown as "Holding up" under the item it waits on
+    if (s.wait || folded(t)) return; // shown as "Holding up" under the item it waits on
     if (s.tone === 'bad' || d <= 3 || troubled(t)) out.push({ t, s, d });
   });
   return out;
@@ -690,10 +697,10 @@ function needsHtml() {
   return list.slice(0, CAP).map(P0 => {
     const a = P0.a, nud = P0.who !== 'No owner' && a.some(x => !cantStart(x.t)) ? nudgeBtn(P0.who, 'Nudge ' + P0.who) : '', dnB = t => cantStart(t) ? '' : doneBtn(t);
     if (a.length === 1) { const x = a[0];
-      return '<div class="pp one">' + avatar(P0.who, 30) + '<div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + esc(P0.who) + ' · ' + sub(x) + '</span>' + heldLine(x) + '</div><span class="bt">' + dnB(x.t) + nud + '</span></div>'; }
+      return '<div class="pp one">' + avatar(P0.who, 30) + '<div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + esc(P0.who) + ' · ' + sub(x) + '</span>' + waitsNote(x.t) + heldLine(x) + '</div><span class="bt">' + dnB(x.t) + nud + '</span></div>'; }
     const ap = a.filter(x => isAppr(x.t)).length, tk = a.length - ap, what = [ap ? plural(ap, 'approval') : '', tk ? plural(tk, 'task') : ''].filter(Boolean).join(', ');
     return '<div class="pp"><div class="pph">' + avatar(P0.who, 30) + '<div><b>' + esc(P0.who) + '</b><span class="' + (P0.tone === 'bad' ? 'bad' : 'warn') + '">' + esc(what + ' · ' + lc(st(a[0]))) + '</span></div>' + nud + '</div>' +
-      a.map(x => '<div class="ai"><div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + sub(x) + '</span>' + heldLine(x) + '</div>' + dnB(x.t) + '</div>').join('') + '</div>';
+      a.map(x => '<div class="ai"><div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + sub(x) + '</span>' + waitsNote(x.t) + heldLine(x) + '</div>' + dnB(x.t) + '</div>').join('') + '</div>';
   }).join('') + (more ? '<div class="seeall"><span class="m">' + (rest.length === 1 ? '1 more person' : rest.length + ' more people') + (more > rest.length ? ', ' + more + ' items' : '') + '</span><button class="btn sm" type="button" data-wseg="na">See all ' + total + ' in Work</button></div>' : '');
 }
 // ---- the next 14 days: steps due, targets and tasks, a day at a time
@@ -838,7 +845,7 @@ function trow10(g, t, o) {
   const sts = multi ? (t.states && t.states.length ? t.states.join(', ') : 'All ' + placeWord(g, lanesOf(g).length)) : '';
   const meta = esc([t.owner || 'No owner', o.noState ? '' : sts, done ? '' : t.currentDeadline ? 'due ' + fmt(t.currentDeadline) : 'no due date'].filter(Boolean).join(' · ')) + (o.step ? stagM(t) : '');
   const needs = !st.wait && (st.tone === 'bad' || st.tone === 'warn' || st.lw);
-  return '<div class="g-it' + (done ? ' gdn' : '') + '" data-row="' + esc(t.id) + '"><div><span class="s ' + st.tone + '">' + esc(st.txt) + '</span><button class="t" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m num">' + meta + '</span></div>' +
+  return '<div class="g-it' + (done ? ' gdn' : '') + '" data-row="' + esc(t.id) + '"><div><span class="s ' + st.tone + '">' + esc(st.txt) + '</span><button class="t" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m num">' + meta + '</span>' + waitsNote(t) + '</div>' +
     (done ? '' : '<span class="bt">' + (st.wait || cantStart(t) ? '' : doneBtn(t)) + (needs && t.owner && !cantStart(t) ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
 }
 function tasks10(g, p) {
@@ -1011,7 +1018,7 @@ function goalCanvas(g, cw, o) {
     cols += (cur ? '<i class="g-colh" style="left:' + a.toFixed(1) + 'px;width:' + Math.max(2, b - a).toFixed(1) + 'px"></i>' : '') + '<i class="g-colb" style="left:' + a.toFixed(1) + 'px"></i>';
     const nm = x.m.title, dts = fmt(x.start) + ' – ' + fmt(x.end);
     if (ph) {
-      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:' + (48 + ext) + 'px" title="' + esc(nm) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
+      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:' + (48 + ext) + 'px" title="' + esc(nm) + (x.done ? ': done' : '') + '"><b class="num">' + (k + 1) + '</b></span>';
       if (cur) heads += '<span class="g-mh cur' + (ext ? ' w2' : '') + '" style="left:0;top:10px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + (k + 1) + ' · ' + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
     } else if (cur) {
       const lab = (numd ? (k + 1) + ' · ' : '') + nm, wd = Math.max(tw(lab, 14, 600), tw(dts + ' · now', 12, 400)), l = Math.max(0, Math.min(a + 8, W - 8 - wd));
@@ -1020,7 +1027,7 @@ function goalCanvas(g, cw, o) {
     else {
       const room = roomOf(x, k), lab = (numd ? (k + 1) + ' · ' : '') + nm;
       if (room > tw(lab, 14, 600)) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px"><b>' + esc(lab) + '</b><span class="num">' + (x.done ? 'Done' : dts) + '</span></span>';
-      else if (room > 8) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px" title="' + esc(nm) + ': ' + (x.done ? 'done' : dts) + '" aria-label="' + esc(nm) + ', ' + (x.done ? 'done' : dts) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
+      else if (room > 8) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px" title="' + esc(nm) + ': ' + (x.done ? 'done' : dts) + '" aria-label="' + esc(nm) + ', ' + (x.done ? 'done' : dts) + '"><b class="num">' + (k + 1) + '</b></span>';
     }
   });
   const tx = xs(S.today), gx = xs(tgt), every = w.range > 60 ? 2 : 1, fw = tw(fmt(tgt), 12, 400) + 14;
@@ -1106,7 +1113,7 @@ function viewWork() {
     '<label class="search"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="wq" type="search" placeholder="Search" value="' + esc(w.q) + '" aria-label="Search tasks, people and goals"></label></div></div>' +
     (shown.length ? shown.map(x => {
       const t = x.t, g = M.g[t.goal], st = x.s.txt === 'Not started' ? '' : x.s.txt, done = t.done;
-      return '<div class="wr" data-row="' + esc(t.id) + '"><div class="wt">' + (st ? '<span class="s ' + x.s.tone + '">' + esc(st) + '</span>' : '') + '<button class="wn" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m">' + esc(where(t, true)) + stagM(t) + '</span></div>' +
+      return '<div class="wr" data-row="' + esc(t.id) + '"><div class="wt">' + (st ? '<span class="s ' + x.s.tone + '">' + esc(st) + '</span>' : '') + '<button class="wn" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m">' + esc(where(t, true)) + stagM(t) + '</span>' + waitsNote(t) + '</div>' +
         '<div class="wo">' + (t.owner ? avatar(t.owner, 30) : '') + '<span>' + esc(t.owner || 'No owner') + '<small>' + esc(t.team || '') + '</small></span></div><div class="wd num">' + (done ? 'done ' + fmt(t.doneOn) : t.currentDeadline ? fmt(t.currentDeadline) : '–') + '</div>' +
         (done ? '<span></span>' : '<span class="wb">' + (x.s.wait || cantStart(t) ? '' : doneBtn(t)) + (t.owner && !cantStart(t) ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
     }).join('') + (rows.length > shown.length ? '<div class="seeall pad"><span class="m">' + (rows.length - shown.length) + ' more</span><button class="btn sm" type="button" data-act="workall">Show all ' + rows.length + '</button></div>' : '')
@@ -1116,7 +1123,7 @@ function viewWork() {
 // ================================================================ People: who is carrying what
 function viewPeople() {
   const teams = teamOrder(), ppl = S.base.people;
-  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => { const s = ts(t); return { t, s: cantStart(t) && s.tone === 'bad' ? Object.assign({}, s, { tone: 'warn' }) : s }; }); // late work that cannot start yet is not its owner's lateness
+  const openOf = n => D.tasks.filter(t => t.owner === n && !t.done && !t.cancelled && actGoal(M.g[t.goal])).map(t => { const s = ts(t); return { t, s: folded(t) && s.tone === 'bad' ? Object.assign({}, s, { tone: 'warn' }) : s }; }); // late work folded under a listed item is not its owner's lateness
   const live = ppl.filter(p => p.active !== false), lateTeams = uniq(live.filter(p => openOf(p.person).some(x => x.s.tone === 'bad')).map(p => p.team));
   const head = pageHead('People', [[live.length, live.length === 1 ? 'person' : 'people'], [lateTeams.length, lateTeams.length === 1 ? 'team has late work' : 'teams have late work', 'bad', '', 'No late work']],
     '<div class="acts"><button class="btn sm" type="button" data-addteam="1">Add a team</button><button class="btn pri sm" type="button" data-addperson="">Add person</button></div>');
@@ -1275,7 +1282,7 @@ function personSheet() {
     b += '<div style="display:flex;gap:14px;align-items:center;margin:6px 0 14px">' + avatar(p.person, 56) + '<div><h2 style="margin:0">' + esc(p.person) + '</h2><div class="muted">' + esc([p.role, p.team].filter(Boolean).join(' · ')) + (p.active === false ? ' · no longer active' : '') + '</div></div></div>' +
       '<dl class="kv" style="margin-top:6px"><div><dt>Works in</dt><dd>' + esc(L.list(p.states).join(', ') || 'All states') + '</dd></div><div><dt>State head of</dt><dd>' + esc(p.state || '—') + '</dd></div></dl>';
     if (owns.length) b += '<div class="lbl">Owns ' + plural(owns.length, 'goal') + '</div>' + owns.map(g => { const pg = PI(g); return '<a class="dep" href="#goal-' + esc(g.id) + '" data-close="sheet"><span>' + esc(g.title) + '<span class="s2">' + (NS(pg) ? 'Step ' + stepNo(pg) + ' of ' + NS(pg) + ', ' + esc(pg.info[stepNo(pg) - 1].m.title) : 'No steps yet') + '</span></span>' + pill(pg.tone) + '</a>'; }).join('');
-    b += '<div class="lbl">' + (open.length ? plural(open.length, 'open task') : 'No open tasks') + '</div>' + open.map(t => { const x = ts(t); return '<button class="dep" type="button" data-open="' + esc(t.id) + '"><span>' + esc(t.title) + '<span class="s2">' + esc(where(t, true)) + stagM(t) + '</span></span><span class="s ' + x.tone + '">' + esc(x.txt) + '</span></button>'; }).join('') + (open.length ? '<div class="acts left" style="margin-top:10px"><button class="btn sm" type="button" data-personwork="' + esc(p.person) + '">See in Work</button>' + nudgeBtn(p.person, 'Nudge ' + p.person) + '</div>' : '');
+    b += '<div class="lbl">' + (open.length ? plural(open.length, 'open task') : 'No open tasks') + '</div>' + open.map(t => { const x = ts(t); return '<button class="dep" type="button" data-open="' + esc(t.id) + '"><span>' + esc(t.title) + '<span class="s2">' + esc(where(t, true)) + stagM(t) + '</span>' + waitsNote(t) + '</span><span class="s ' + x.tone + '">' + esc(x.txt) + '</span></button>'; }).join('') + (open.length ? '<div class="acts left" style="margin-top:10px"><button class="btn sm" type="button" data-personwork="' + esc(p.person) + '">See in Work</button>' + nudgeBtn(p.person, 'Nudge ' + p.person) + '</div>' : '');
   }
   if (editing) {
     b += '<form data-form="person" data-orig="' + esc(isNew ? '' : p.person) + '" class="' + (isNew ? '' : 'card') + '" style="' + (isNew ? '' : 'padding:16px;margin-top:18px;box-shadow:none') + '">' + (isNew ? '<h2>Add a person</h2><p class="muted" style="margin:-8px 0 8px">They will show in every owner and approver list, grouped by team.</p>' : '<b>Edit ' + esc(p.person) + '</b>') +

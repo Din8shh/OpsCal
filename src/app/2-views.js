@@ -236,10 +236,10 @@ function needsHtml() {
   return list.slice(0, CAP).map(P0 => {
     const a = P0.a, nud = P0.who !== 'No owner' && a.some(x => !cantStart(x.t)) ? nudgeBtn(P0.who, 'Nudge ' + P0.who) : '', dnB = t => cantStart(t) ? '' : doneBtn(t);
     if (a.length === 1) { const x = a[0];
-      return '<div class="pp one">' + avatar(P0.who, 30) + '<div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + esc(P0.who) + ' · ' + sub(x) + '</span>' + heldLine(x) + '</div><span class="bt">' + dnB(x.t) + nud + '</span></div>'; }
+      return '<div class="pp one">' + avatar(P0.who, 30) + '<div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + esc(P0.who) + ' · ' + sub(x) + '</span>' + waitsNote(x.t) + heldLine(x) + '</div><span class="bt">' + dnB(x.t) + nud + '</span></div>'; }
     const ap = a.filter(x => isAppr(x.t)).length, tk = a.length - ap, what = [ap ? plural(ap, 'approval') : '', tk ? plural(tk, 'task') : ''].filter(Boolean).join(', ');
     return '<div class="pp"><div class="pph">' + avatar(P0.who, 30) + '<div><b>' + esc(P0.who) + '</b><span class="' + (P0.tone === 'bad' ? 'bad' : 'warn') + '">' + esc(what + ' · ' + lc(st(a[0]))) + '</span></div>' + nud + '</div>' +
-      a.map(x => '<div class="ai"><div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + sub(x) + '</span>' + heldLine(x) + '</div>' + dnB(x.t) + '</div>').join('') + '</div>';
+      a.map(x => '<div class="ai"><div><span class="s ' + x.s.tone + '">' + esc(st(x)) + '</span><button class="t" type="button" data-open="' + esc(x.t.id) + '">' + esc(x.t.title) + '</button><span class="m">' + sub(x) + '</span>' + waitsNote(x.t) + heldLine(x) + '</div>' + dnB(x.t) + '</div>').join('') + '</div>';
   }).join('') + (more ? '<div class="seeall"><span class="m">' + (rest.length === 1 ? '1 more person' : rest.length + ' more people') + (more > rest.length ? ', ' + more + ' items' : '') + '</span><button class="btn sm" type="button" data-wseg="na">See all ' + total + ' in Work</button></div>' : '');
 }
 // ---- the next 14 days: steps due, targets and tasks, a day at a time

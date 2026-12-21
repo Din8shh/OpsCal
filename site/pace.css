@@ -125,6 +125,9 @@ h1 i{font-style:normal;color:var(--trk2);font-weight:400}
 .ai .m,.pp.one .m{font-size:var(--t1);color:var(--mute);display:block}
 .ai .h,.pp.one .h{display:block;font-size:var(--t1);color:var(--mute);margin-top:4px;padding-left:10px;border-left:2px solid var(--warn)}
 .ai .h strong,.pp.one .h strong{color:var(--warn-ink);font-weight:600}
+/* a late row that cannot start: what it waits on */
+.wtn{display:block;font-size:var(--t1);color:var(--mute);margin-top:3px}
+.wtn strong{color:var(--ink2);font-weight:600}
 .dn{display:inline-flex;align-items:center;gap:5px;font-size:var(--t1);font-weight:600;border:0;background:none;border-radius:var(--r1);padding:0 8px;min-height:32px;color:var(--mute)}
 .dn:hover{background:var(--ok-soft);color:var(--ok)}
 .clr{font-size:var(--t2);font-weight:500;color:var(--accent);margin-left:8px}

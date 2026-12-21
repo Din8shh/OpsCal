@@ -116,7 +116,7 @@ function trow10(g, t, o) {
   const sts = multi ? (t.states && t.states.length ? t.states.join(', ') : 'All ' + placeWord(g, lanesOf(g).length)) : '';
   const meta = esc([t.owner || 'No owner', o.noState ? '' : sts, done ? '' : t.currentDeadline ? 'due ' + fmt(t.currentDeadline) : 'no due date'].filter(Boolean).join(' · ')) + (o.step ? stagM(t) : '');
   const needs = !st.wait && (st.tone === 'bad' || st.tone === 'warn' || st.lw);
-  return '<div class="g-it' + (done ? ' gdn' : '') + '" data-row="' + esc(t.id) + '"><div><span class="s ' + st.tone + '">' + esc(st.txt) + '</span><button class="t" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m num">' + meta + '</span></div>' +
+  return '<div class="g-it' + (done ? ' gdn' : '') + '" data-row="' + esc(t.id) + '"><div><span class="s ' + st.tone + '">' + esc(st.txt) + '</span><button class="t" type="button" data-open="' + esc(t.id) + '">' + esc(t.title) + '</button><span class="m num">' + meta + '</span>' + waitsNote(t) + '</div>' +
     (done ? '' : '<span class="bt">' + (st.wait || cantStart(t) ? '' : doneBtn(t)) + (needs && t.owner && !cantStart(t) ? nudgeBtn(t.owner, 'Nudge ' + t.owner + ' about ' + t.title) : '') + '</span>') + '</div>';
 }
 function tasks10(g, p) {
@@ -289,7 +289,7 @@ function goalCanvas(g, cw, o) {
     cols += (cur ? '<i class="g-colh" style="left:' + a.toFixed(1) + 'px;width:' + Math.max(2, b - a).toFixed(1) + 'px"></i>' : '') + '<i class="g-colb" style="left:' + a.toFixed(1) + 'px"></i>';
     const nm = x.m.title, dts = fmt(x.start) + ' – ' + fmt(x.end);
     if (ph) {
-      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:' + (48 + ext) + 'px" title="' + esc(nm) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
+      heads += '<span class="g-mh' + (cur ? ' cur' : '') + '" style="left:' + (a + 6).toFixed(1) + 'px;top:' + (48 + ext) + 'px" title="' + esc(nm) + (x.done ? ': done' : '') + '"><b class="num">' + (k + 1) + '</b></span>';
       if (cur) heads += '<span class="g-mh cur' + (ext ? ' w2' : '') + '" style="left:0;top:10px;max-width:' + (W - 8).toFixed(0) + 'px" title="' + esc(nm) + '"><b>' + (k + 1) + ' · ' + esc(nm) + '</b><span class="num">' + dts + ' · <span class="nwk">now</span></span></span>';
     } else if (cur) {
       const lab = (numd ? (k + 1) + ' · ' : '') + nm, wd = Math.max(tw(lab, 14, 600), tw(dts + ' · now', 12, 400)), l = Math.max(0, Math.min(a + 8, W - 8 - wd));
@@ -298,7 +298,7 @@ function goalCanvas(g, cw, o) {
     else {
       const room = roomOf(x, k), lab = (numd ? (k + 1) + ' · ' : '') + nm;
       if (room > tw(lab, 14, 600)) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px"><b>' + esc(lab) + '</b><span class="num">' + (x.done ? 'Done' : dts) + '</span></span>';
-      else if (room > 8) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px" title="' + esc(nm) + ': ' + (x.done ? 'done' : dts) + '" aria-label="' + esc(nm) + ', ' + (x.done ? 'done' : dts) + '"><b class="num">' + (x.done ? '✓' : k + 1) + '</b></span>';
+      else if (room > 8) heads += '<span class="g-mh" style="left:' + (a + 8).toFixed(1) + 'px;top:46px" title="' + esc(nm) + ': ' + (x.done ? 'done' : dts) + '" aria-label="' + esc(nm) + ', ' + (x.done ? 'done' : dts) + '"><b class="num">' + (k + 1) + '</b></span>';
     }
   });
   const tx = xs(S.today), gx = xs(tgt), every = w.range > 60 ? 2 : 1, fw = tw(fmt(tgt), 12, 400) + 14;
