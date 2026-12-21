@@ -22,7 +22,7 @@ const apprWait = () => Number((D.settings || {}).approvalWaitDays) || 3;
 
 let PM = {};
 // The places a goal runs in. A goal with no states listed is one place.
-const lanesOf = g => g.states && g.states.length ? g.states.slice() : [''];
+const lanesOf = g => g.states && g.states.length ? g.states.concat(g.otherStates || []) : ['']; // the goal's states, then any other place its work names
 const inLane = (t, s) => !s || (t.statesEff || []).indexOf(s) >= 0;
 const stepsOf = gid => D.milestones.filter(m => m.goal === gid).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : (a.id < b.id ? -1 : 1));
 const laneTarget = (g, s) => (s && g.stateTargets && g.stateTargets[s]) || g.target;
@@ -41,7 +41,9 @@ function prep(g) {
     const o = { m, tasks, done, start: prev < end ? prev : end, end, hasDate: !!(m.due || dues.length) };
     prev = end; return o;
   });
-  const applies = (x, s) => !s || !(x.m.statesEff || []).length || x.m.statesEff.indexOf(s) >= 0;
+  // a place outside the goal's states (see logic.js otherStates) only takes part in the steps that name it or hold its tasks
+  const other = s => (g.otherStates || []).indexOf(s) >= 0;
+  const applies = (x, s) => !s || (other(s) ? (x.m.statesEff || []).indexOf(s) >= 0 || x.tasks.some(t => inLane(t, s)) : !(x.m.statesEff || []).length || x.m.statesEff.indexOf(s) >= 0);
   const pos = {}, sh = {};
   lanes.forEach(s => {
     const i = info.findIndex(x => applies(x, s) && (x.tasks.length === 0 || x.tasks.some(t => !t.done && inLane(t, s))));
@@ -67,6 +69,15 @@ function look10(g, p, k) {
 
 // ---- task words: status in plain words and a tone. Anything due within 3 days is amber; waiting on others is not "due".
 const waitList = t => (t.waitingOn || []).map(id => M.t[id] || { title: 'a confidential task', hidden: true });
+// cannot start until other open work is done: no Nudge or Mark done for it, and its owner is not counted late for it
+const cantStart = t => !t.done && !t.cancelled && waitList(t).length > 0;
+// the open work at the head of what t waits on (in the same goal), and whether any of it is listed in Needs action itself
+const upRoots = t => { const seen = {}, out = []; let st = waitList(t).slice(); while (st.length) { const u = st.pop(); if (!u || u.hidden || seen[u.id]) continue; seen[u.id] = 1; const w = waitList(u); if (!u.done && !u.cancelled && !w.length && u.goal === t.goal) out.push(u); st = st.concat(w); } return out; };
+const listedSelf = u => { const d = u.daysLeft === null ? 999 : u.daysLeft; return ts(u).tone === 'bad' || d <= 3 || troubled(u); };
+// late work that cannot start folds under the item it waits on only when that item is listed (it shows there as "Holding up")
+const folded = t => cantStart(t) && upRoots(t).some(listedSelf);
+// a late row that cannot start says what it waits on
+const waitsNote = t => { if (!cantStart(t) || ts(t).wait) return ''; const w = waitList(t); return '<span class="wtn"><strong>Waits on:</strong> ' + esc(w.slice(0, 2).map(u => u.hidden ? u.title : short(u.title) + (u.owner ? ' (' + u.owner + ')' : '')).join(' · ') + (w.length > 2 ? ' and ' + (w.length - 2) + ' more' : '')) + '</span>'; };
 const waitWords = w => w.length === 1 ? (w[0].hidden ? w[0].title : short(w[0].title)) : plural(w.length, w.every(x => isAppr(x)) ? 'approval' : 'task');
 function ts(t) {
   if (t.cancelled) return { txt: 'Cancelled', tone: 'mute' };
@@ -124,6 +135,9 @@ function problems(g, p) {
     if (t.milestone) hit[t.milestone] = 1;
     out.push({ rank, html, lanes: w.lanes, t, words, tone: worst(w.lanes.map(s => p.sh[s] || 'ok')) });
   });
+  // an item that cannot start until an item already written is done gets no sentence: that sentence's "It holds up" covers it
+  const held = {}; out.forEach(x => heldBy(x.t).forEach(y => { held[y.id] = 1; }));
+  for (let i = out.length - 1; i >= 0; i--) if (held[out[i].t.id]) out.splice(i, 1);
   // a step that is late with no late task inside says so too, so "At risk" always has a reason
   p.info.forEach((x, k) => {
     const m = x.m; if (x.done || !m.late || hit[m.id]) return;
@@ -135,7 +149,10 @@ function problems(g, p) {
     out.push({ rank: 7e5 + (past ? -dn(m.due) : 0), html, lanes, words: past ? 'step late' : 'step runs late', tone: worst(lanes.map(s => p.sh[s] || 'ok')), step: k });
   });
   out.sort((a, b) => b.rank - a.rank);
-  return out;
+  // one sentence per troubled place first, worst first; a second one for the same place only after every place has one
+  const seen = {}, first = [], rest = [];
+  out.forEach(x => { if (x.lanes.some(s => !seen[s])) { x.lanes.forEach(s => { seen[s] = 1; }); first.push(x); } else rest.push(x); });
+  return first.concat(rest);
 }
 const SHP = (h, s) => {
   s = s || 8; const a = 'class="shp hs ' + h + '" aria-hidden="true"';
@@ -189,7 +206,7 @@ function where(t, withGoal) {
 const actGoal = g => g && g.state === 'Active';
 function kinds(t, s) {
   const k = [], d = t.daysLeft === null ? 999 : t.daysLeft;
-  if (s.tone === 'bad') k.push('late');
+  if (s.tone === 'bad' && !folded(t)) k.push('late');
   if (s.tone !== 'bad' && !s.wait && d <= 3) k.push('soon');
   if (isAppr(t) && (t.status === 'Waiting' || waitList(t).some(x => isAppr(x)))) k.push('appr');
   return k;
@@ -200,7 +217,7 @@ function actionItems(kind, gid) {
     if (t.done || t.cancelled || !actGoal(M.g[t.goal]) || (gid && t.goal !== gid)) return;
     const s = ts(t), d = t.daysLeft === null ? 999 : t.daysLeft;
     if (kind) { if (kinds(t, s).indexOf(kind) >= 0) out.push({ t, s, d }); return; }
-    if (s.wait) return;
+    if (s.wait || folded(t)) return; // shown as "Holding up" under the item it waits on
     if (s.tone === 'bad' || d <= 3 || troubled(t)) out.push({ t, s, d });
   });
   return out;

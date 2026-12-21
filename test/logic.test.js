@@ -86,4 +86,23 @@ assert.match(t['T-0009'].attention.why, /Should have cleared 2 days ago, escalat
   assert.strictEqual(s2.goals[0].byState.D.health, 'On track');
   assert.strictEqual(s2.goals[0].byState.E.health, 'Off track', 'open work past its own target');
 }
+// a task for a place that is not one of the goal's states (a hand edit of the Sheet) gets its own lane and counts
+{
+  const T = (id, ms, st, status, due, x) => Object.assign({ id, goal: 'G-01', milestone: ms, type: 'Task', title: id, owner: 'A', due, status, states: [st] }, x || {});
+  const d = {
+    goals: [{ id: 'G-01', title: 'x', target: '2027-08-31', owner: 'A', state: 'Active', states: ['Gujarat', 'Rajasthan'] }],
+    milestones: [{ id: 'M-1', goal: 'G-01', title: 'One', due: '2027-03-10' }, { id: 'M-2', goal: 'G-01', title: 'Two', due: '2027-08-31' }],
+    tasks: [
+      T('T-1', 'M-1', 'Head office', 'In progress', '2027-03-10'),
+      T('T-2', 'M-1', 'Gujarat', 'Done', '2027-03-01', { doneOn: '2027-03-01' }), T('T-3', 'M-1', 'Rajasthan', 'Done', '2027-03-01', { doneOn: '2027-03-01' }),
+      T('T-4', 'M-2', 'Gujarat', 'Not started', '2027-08-15'), T('T-5', 'M-2', 'Rajasthan', 'Not started', '2027-08-15'),
+      T('T-6', 'M-2', 'Punjab', 'Cancelled', '2027-08-15')
+    ], people: [] };
+  const gg = L.compute(d, '2027-03-19').goals[0];
+  assert.deepStrictEqual(gg.states, ['Gujarat', 'Rajasthan'], "the goal's own states are unchanged");
+  assert.deepStrictEqual(gg.otherStates, ['Head office'], 'the other place gets a lane; cancelled work does not');
+  assert.strictEqual(gg.byState['Head office'].health, 'At risk', 'its late work counts there');
+  assert.strictEqual(gg.byState.Gujarat.health, 'On track');
+  assert.strictEqual(gg.health, 'At risk', 'and the goal shows it');
+}
 console.log('logic: all checks pass');
