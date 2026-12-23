@@ -13,6 +13,12 @@ var DEFAULT_TEAMS = ['Maintenance', 'Operations', 'HR', 'Finance', 'Compliance',
 var DEFAULT_STATES = ['Andhra Pradesh', 'Gujarat', 'Haryana', 'Karnataka', 'Madhya Pradesh', 'Maharashtra', 'Punjab', 'Rajasthan', 'Telangana', 'Uttar Pradesh', 'Head office'];
 var DEFAULT_CHAIN = ['Head office', 'Business Head', 'Finance'];
 
+// The operations calendar's starting template: seasons, step dates, machines and lead times. setup() writes it to the
+// calendar tabs only when the Seasons tab is empty, so running setup again adds nothing. Everything in it can be
+// changed on the Calendar page afterwards. The real numbers are kept out of the public code: they come in the copy
+// of this file that is pasted into Apps Script. Left as null, setup adds the calendar tabs with no seasons in them.
+var START_SEASONS = null;
+
 // Columns of each tab. "auto" columns are worked out by the tracker and rewritten on every change and every morning.
 var TABLES = {
   Goals: { cols: ['Goal ID', 'Goal', 'Done means', 'Start date', 'Target date', 'Goal owner', 'Area', 'Priority', 'State', 'Confidential', 'States', 'File link', 'Last updated',
@@ -34,11 +40,21 @@ var TABLES = {
            dates: ['start', 'due', 'revisedDue', 'statusSince', 'clearDate', 'doneOn', 'lastUpdated'], lists: ['states', 'supportingTeams', 'dependsOn'],
            auto: ['delayedBy', 'attentionText', 'escalatedTo'] },
   Updates: { cols: ['Update ID', 'When', 'Who', 'Goal ID', 'Item ID', 'Update'], keys: ['id', 'at', 'who', 'goal', 'item', 'text'], dates: [] },
-  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Works in states', 'State head of', 'Active'], keys: ['team', 'person', 'role', 'states', 'state', 'active'], dates: [], lists: ['states'] }
+  'Teams & People': { cols: ['Team', 'Person', 'Role', 'Works in states', 'State head of', 'Active'], keys: ['team', 'person', 'role', 'states', 'state', 'active'], dates: [], lists: ['states'] },
+  // The operations calendar (the Calendar page). Status, forecasts and days late are worked out on the page, never stored.
+  Seasons: { cols: ['Season ID', 'Season', 'Short name', 'Machines ready by', 'Last day', 'Machines a technician does a day', 'Days for approval', 'Days to order', 'Days for delivery', 'Spare days', 'Last updated'],
+           keys: ['id', 'name', 'short', 'ready', 'end', 'rate', 'apprDays', 'orderDays', 'vendorDays', 'spareDays', 'updated'], dates: ['ready', 'end', 'updated'], cal: true },
+  'Season states': { cols: ['Season ID', 'State', 'Machines', 'Technicians', 'Machines from Rajasthan'], keys: ['season', 'state', 'machines', 'tech', 'fromRJ'], dates: [], cal: true },
+  'Season steps': { cols: ['Season ID', 'State', 'Step', 'First plan start', 'First plan finish', 'Plan start', 'Plan finish', 'Started on', 'Business Head approved on', 'Done on', 'Expected on'],
+           keys: ['season', 'state', 'step', 'origFrom', 'origTo', 'from', 'to', 'started', 'bh', 'done', 'expected'], dates: ['origFrom', 'origTo', 'from', 'to', 'started', 'bh', 'done', 'expected'], cal: true },
+  'OSM counts': { cols: ['Season ID', 'State', 'Count date', 'Machines done so far'], keys: ['season', 'state', 'on', 'machinesDone'], dates: ['on'], cal: true },
+  'Plan changes': { cols: ['Change ID', 'Changed on', 'What changed', 'Now', 'Before', 'Reason', 'Changed by'], keys: ['id', 'on', 'what', 'now', 'was', 'why', 'by'], dates: ['on'], cal: true },
+  'Calendar items': { cols: ['Item ID', 'Item', 'First day', 'Last day', 'For', 'Repeats', 'Person responsible'], keys: ['id', 'title', 'from', 'to', 'where', 'rep', 'person'], dates: ['from', 'to'], cal: true }
 };
-var NUMBERS = ['daysToSpare', 'delayedBy'];
-var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People'];
-var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People']];
+var NUMBERS = ['daysToSpare', 'delayedBy', 'rate', 'apprDays', 'orderDays', 'vendorDays', 'spareDays', 'machines', 'tech', 'fromRJ', 'machinesDone'];
+var TAB_ORDER = ['Goals', 'Goal states', 'Milestones', 'Tasks', 'Updates', 'Teams & People', 'Seasons', 'Season states', 'Season steps', 'OSM counts', 'Plan changes', 'Calendar items'];
+var DB_KEYS = [['goals', 'Goals'], ['goalStates', 'Goal states'], ['milestones', 'Milestones'], ['tasks', 'Tasks'], ['updates', 'Updates'], ['people', 'Teams & People'],
+  ['seasons', 'Seasons'], ['seasonStates', 'Season states'], ['seasonSteps', 'Season steps'], ['osmCounts', 'OSM counts'], ['planChanges', 'Plan changes'], ['calItems', 'Calendar items']];
 
 // ---------------------------------------------------------------- setup
 function setup() {
@@ -67,6 +83,7 @@ function setup() {
    ['States', DEFAULT_STATES.join(', ')],
    ['Approval chain', DEFAULT_CHAIN.join(', ')]
   ].forEach(function (row) { if (have.indexOf(row[0]) < 0) st.appendRow(row); });
+  startCalendar_();
   var first = ss.getSheetByName('Sheet1');
   if (first && first.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(first);
   // Codes left as 'change-me-...' are not stored, so blanking them after setup keeps the stored ones.
@@ -82,6 +99,16 @@ function setup() {
   ScriptApp.newTrigger('dailyRecalc').timeBased().everyDays(1).atHour(6).create();
   recalc_();
   return 'Setup done';
+}
+// The calendar's starting template goes in once, when its Seasons tab is still empty
+function startCalendar_() {
+  if (!START_SEASONS) return;
+  var db = load_();
+  if (db.calMissing || db.seasons.length) return;
+  var D = SeasonCal.fromTemplate(START_SEASONS, today_());
+  D.updated = today_();
+  SeasonCal.toRows(D, db, SeasonCal.nextFree);
+  save_(db);
 }
 function dailyRecalc() { recalc_(); }
 // Someone typed in the Sheet itself (for example a setting): the website's saved copy is out of date, so drop it.
@@ -190,7 +217,9 @@ function badTry_(kind) { var c = CacheService.getScriptCache(), k = tryKey_(kind
 function stored_(db) {
   db = db || load_();
   return { goals: norm_('Goals', db.goals), goalStates: norm_('Goal states', db.goalStates), milestones: norm_('Milestones', db.milestones), tasks: norm_('Tasks', db.tasks),
-    people: norm_('Teams & People', db.people), updates: norm_('Updates', db.updates.slice(-1500)), settings: db.settings, today: today_() };
+    people: norm_('Teams & People', db.people), updates: norm_('Updates', db.updates.slice(-1500)), settings: db.settings,
+    seasons: norm_('Seasons', db.seasons), seasonStates: norm_('Season states', db.seasonStates), seasonSteps: norm_('Season steps', db.seasonSteps),
+    osmCounts: norm_('OSM counts', db.osmCounts), planChanges: norm_('Plan changes', db.planChanges), calItems: norm_('Calendar items', db.calItems), today: today_() };
 }
 // Records exactly as a fresh read of the Sheet gives them (same fields, same order, no worked-out columns),
 // so the copy sent after a change and the copy read later are the same text.
@@ -240,13 +269,20 @@ function visible_(data, full) {
 function load_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var db = { _raw: {} };
-  DB_KEYS.forEach(function (p) { var t = readTable_(ss, p[1]); db[p[0]] = t.rows; db._raw[p[1]] = t.raw; });
+  DB_KEYS.forEach(function (p) {
+    // A calendar tab that is not there yet (setup not run since this code was pasted) reads as empty
+    if (TABLES[p[1]].cal && !ss.getSheetByName(p[1])) { db[p[0]] = []; db.calMissing = true; return; }
+    var t = readTable_(ss, p[1]); db[p[0]] = t.rows; db._raw[p[1]] = t.raw;
+  });
   db.settings = settings_();
   return db;
 }
 function save_(db, full) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  DB_KEYS.forEach(function (p) { writeTable_(ss, p[1], db[p[0]] || [], full ? null : db._raw && db._raw[p[1]]); });
+  DB_KEYS.forEach(function (p) {
+    if (TABLES[p[1]].cal && !ss.getSheetByName(p[1])) return;
+    writeTable_(ss, p[1], db[p[0]] || [], full ? null : db._raw && db._raw[p[1]]);
+  });
 }
 function fillAuto_(db) {
   var c = GoalLogic.compute(db, today_());

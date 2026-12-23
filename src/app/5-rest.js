@@ -98,7 +98,7 @@ function palDraw(q) {
   const words = q.split(/\s+/).filter(Boolean), hit = s => words.every(w => String(s).toLowerCase().indexOf(w) >= 0);
   const dot = tn => '<span class="pdot">' + SHP(tn === 'bad' ? 'bad' : tn === 'warn' ? 'warn' : 'ok', 9) + '</span>';
   const ic = n => '<span class="pdot">' + icon(n, 16) + '</span>';
-  const pages = [['Home', 'home', 'home'], ['Goals', 'goals', 'flag'], ['Work', 'work', 'check'], ['People', 'people', 'HR'], ['You and settings', 'you', 'eye']]
+  const pages = [['Home', 'home', 'home'], ['Goals', 'goals', 'flag'], ['Calendar', 'calendar', 'cal'], ['Work', 'work', 'check'], ['People', 'people', 'HR'], ['You and settings', 'you', 'eye']]
     .filter(x => q && hit(x[0])).map(x => ({ grp: 'Pages', html: ic(x[2]) + '<span>' + x[0] + '</span>', go: () => go(x[1]) }));
   const goals = homeGoals().concat(D.goals.filter(g => g.state !== 'Active')).filter(g => hit(g.title + ' ' + g.owner + ' ' + g.id + ' ' + (g.states || []).join(' '))).slice(0, q ? 8 : 9)
     .map(g => { const p = PI(g), N = NS(p); return { grp: 'Goals', html: (g.state === 'Active' ? dot(p.tone) : ic('flag')) + '<span>' + esc(g.title) + (g.confidential ? ' ' + LOCK : '') + '</span><span class="s">' + esc((g.state === 'Active' ? HL[p.tone][0] : g.state) + (N ? ' · Step ' + stepNo(p) + ' of ' + N : '')) + '</span>', go: () => { location.hash = 'goal-' + g.id; } }; });

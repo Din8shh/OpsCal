@@ -57,6 +57,7 @@ const firstName = n => String(n || '').split(' ')[0];
 
 const IC = {
   home: '<path d="M2.5 8 9 2.5 15.5 8v7.5h-13Z"/><path d="M7 15.5V11h4v4.5"/>',
+  cal: '<rect x="2.5" y="3.5" width="13" height="12" rx="2"/><path d="M2.5 7.5h13M6 2v3M12 2v3"/>',
   alert: '<circle cx="9" cy="9" r="7"/><path d="M9 5.5v4.2M9 12.4v.1"/>', check: '<path d="M4.5 9.5l3 3 6-7"/>', clock: '<circle cx="9" cy="9" r="7"/><path d="M9 5v4l2.6 1.6"/>',
   back: '<path d="M11 4L6 9l5 5"/>', plus: '<path d="M9 4v10M4 9h10"/>', lock: '<rect x="4" y="8" width="10" height="7" rx="2"/><path d="M6.5 8V6a2.5 2.5 0 0 1 5 0v2"/>',
   eye: '<path d="M1.8 9S4.5 4 9 4s7.2 5 7.2 5-2.7 5-7.2 5-7.2-5-7.2-5z"/><circle cx="9" cy="9" r="2.2"/>', flag: '<path d="M4 16V2.5M4 3h9l-2 3 2 3H4"/>', link: '<path d="M7.5 10.5l3-3M6 8.5L4.5 10a2.5 2.5 0 0 0 3.5 3.5L9.5 12M12 9.5l1.5-1.5A2.5 2.5 0 0 0 10 4.5L8.5 6"/>',
@@ -86,7 +87,8 @@ function recompute() {
   buildModel();
 }
 function fromServer(d, v) {
-  S.base = { goals: d.goals || [], goalStates: d.goalStates || [], milestones: d.milestones || [], tasks: d.tasks || [], people: d.people || [], updates: d.updates || [], settings: d.settings || {} };
+  S.base = { goals: d.goals || [], goalStates: d.goalStates || [], milestones: d.milestones || [], tasks: d.tasks || [], people: d.people || [], updates: d.updates || [], settings: d.settings || {},
+    seasons: d.seasons || [], seasonStates: d.seasonStates || [], seasonSteps: d.seasonSteps || [], osmCounts: d.osmCounts || [], planChanges: d.planChanges || [], calItems: d.calItems || [] }; // the operations calendar's tabs
   S.today = d.today; S.v = v || ''; S.loadedAt = new Date(); S.offline = false;
 }
 // The copy kept on this device: shown at once on the next visit, then checked against the Sheet
@@ -147,7 +149,7 @@ function remap(x) {
 function learnIds(mine, theirs) {
   if (!mine || !theirs) return;
   const fresh = {};
-  ['goals', 'milestones', 'tasks', 'groups'].forEach(k => { (mine[k] || []).forEach((id, i) => { const real = (theirs[k] || [])[i]; if (real && real !== id) fresh[id] = real; }); });
+  ['goals', 'milestones', 'tasks', 'groups', 'planChanges', 'calItems'].forEach(k => { (mine[k] || []).forEach((id, i) => { const real = (theirs[k] || [])[i]; if (real && real !== id) fresh[id] = real; }); });
   if (!Object.keys(fresh).length) return;
   for (const k in idMap) if (fresh[idMap[k]]) idMap[k] = fresh[idMap[k]];
   for (const f in fresh) idMap[f] = fresh[f];
