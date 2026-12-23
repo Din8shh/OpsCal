@@ -816,11 +816,11 @@ function nowOn(s){
 }
 function lateWords(m,s){ // what is late or at risk in a season, worst first
   const R=[],G=Gs(s);
-  G.filter(c=>c.osm.state!=='done'&&c.osm.lateReady>0).sort((a,b)=>b.osm.lateReady-a.osm.lateReady).forEach(c=>R.push(['bad',c.name+': ready '+fd(c.osm.ready)+', '+late(c.osm.lateReady)]));
-  G.filter(c=>c.st.appr.state==='now'&&c.st.appr.late>0).forEach(c=>{const a=c.st.appr;R.push(['bad',c.name+' approval, '+late(a.over?days(a.plan[1],m.T):a.late)])});
-  G.forEach(c=>STEPS.forEach(k=>{const x=c.st[k];if(k!=='appr'&&k!=='osm'&&x.state==='now'&&x.exp&&x.late>0)R.push(['bad',c.name+' '+STEP[k].toLowerCase()+', '+late(x.late)])}));
-  if(s.mv&&s.mv.state==='now'&&s.mv.late>0)R.push(['bad','Rajasthan move, '+late(s.mv.late)]);
-  G.filter(c=>c.osm.state!=='done'&&c.osm.lateReady<=0&&c.osm.spare>0).forEach(c=>R.push(['warn',c.name+': uses '+pl(c.osm.spare,'spare day')]));
+  G.filter(c=>c.osm.state!=='done'&&c.osm.lateReady>0).sort((a,b)=>b.osm.lateReady-a.osm.lateReady).forEach(c=>R.push(['bad',c.name+': ready '+fd(c.osm.ready)+', '+late(c.osm.lateReady),'st:'+c.s]));
+  G.filter(c=>c.st.appr.state==='now'&&c.st.appr.late>0).forEach(c=>{const a=c.st.appr;R.push(['bad',c.name+' approval, '+late(a.over?days(a.plan[1],m.T):a.late),'st:'+c.s])});
+  G.forEach(c=>STEPS.forEach(k=>{const x=c.st[k];if(k!=='appr'&&k!=='osm'&&x.state==='now'&&x.exp&&x.late>0)R.push(['bad',c.name+' '+STEP[k].toLowerCase()+', '+late(x.late),'st:'+c.s])}));
+  if(s.mv&&s.mv.state==='now'&&s.mv.late>0)R.push(['bad','Rajasthan move, '+late(s.mv.late),'mv']);
+  G.filter(c=>c.osm.state!=='done'&&c.osm.lateReady<=0&&c.osm.spare>0).forEach(c=>R.push(['warn',c.name+': uses '+pl(c.osm.spare,'spare day'),'st:'+c.s]));
   return R;
 }
 function facts(m,sz){
@@ -829,8 +829,9 @@ function facts(m,sz){
     if(s.phase==='over')return {st:hl('done','Finished'),left:'Ended '+fd(S.end),now:'All '+s.G.reduce((a,c)=>a+c.osm.m,0)+' machines were ready',late:'<span class="mut">Nothing</span>'};
     if(s.phase==='season')return {st:hl('done','Season running'),left:'Ends '+fdw(S.end),now:'Machines at work in '+seasonWho(s.se,true),late:'<span class="mut">Nothing</span>'};
     if(s.phase==='before')return {st:hl('none','Not started'),left:'<b class="big">'+s.left+'</b> days',now:'Starts '+fdw(s.first)+' with the parts estimate',late:'<span class="mut">Nothing</span>'};
-    const L=lateWords(m,s);
-    return {st:hl(s.health),left:'<b class="big">'+Math.abs(s.left)+'</b> days'+(s.left<0?' past':''),now:nowOn(s),late:L.length?L.slice(0,2).map(([h,t])=>'<span class="ln '+(h==='bad'?'xr':'xa')+'">'+shape(h)+esc(t)+'</span>').join('')+(L.length>2?'<span class="ln mut">and '+(L.length-2)+' more in the list</span>':''):hl('ok','Nothing late')}};
+    // The card names at most two items of the late list (one line each) and counts the rest of the list
+    const keys=lateItems(m,s).map(x=>x.key),seen={},L=lateWords(m,s).filter(e=>keys.indexOf(e[2])>=0&&!seen[e[2]]&&(seen[e[2]]=1)).slice(0,2),more=keys.length-L.length;
+    return {st:hl(s.health),left:'<b class="big">'+Math.abs(s.left)+'</b> days'+(s.left<0?' past':''),now:nowOn(s),late:L.length?L.map(([h,t])=>'<span class="ln '+(h==='bad'?'xr':'xa')+'">'+shape(h)+esc(t)+'</span>').join('')+(more>0?'<span class="ln mut">and '+more+' more in the list</span>':''):more>0?'<span class="ln mut">'+more+' to check in the list</span>':hl('ok','Nothing late')}};
   if(sz==='P'||sz==='T'){const s=order[0],c=cell(s),o=order[1],oc=cell(o);
     return '<section class="oc-card facts fp" aria-label="Seasons"><div class="fph"><h2>'+s.name+'</h2>'+c.st+'</div><dl class="fdl"><div><dt>Machines ready by</dt><dd><b>'+fdw(s.S.ready)+'</b></dd></div><div><dt>Time left</dt><dd>'+c.left+'</dd></div><div class="w"><dt>Now on</dt><dd>'+c.now+'</dd></div><div class="w"><dt>Running late</dt><dd>'+c.late+'</dd></div></dl>'+
       '<p class="fo"><b>'+o.name+'</b>'+c2t(oc.st)+'<span>Ready by '+fd(o.S.ready)+'</span></p></section>'}
@@ -892,14 +893,16 @@ function yearView(m,W,sz){
   const ph=sz==='P',a=(ph?S0.yw:K.FIRST)+'-01',z=ph?mEnd(ymAdd(S0.yw,5)):mEnd(K.LAST),N=days(a,z)+1,T=m.T;
   const lw=ph?0:sz==='T'?132:150,TW=Math.max(200,W-lw-(ph?0:12)),X=d=>days(a,d)/N*100,Wd=(f,t)=>(days(f,t)+1)/N*100,F11='500 11.5px Inter, sans-serif';
   const E=calm(m,items(m,false)).filter(e=>e.to>=a&&e.from<=z),clip=e=>({f:e.from<a?a:e.from,t:e.to>z?z:e.to}),P=v=>v.toFixed(3)+'%';
-  const SEEN=new Set(),seg=e=>{SEEN.add(e.st);const {f,t}=clip(e);return '<button class="yb s-'+e.st+'" data-ev="'+e.id+'" style="left:'+P(X(f))+';width:max(4px,'+P(Wd(f,t))+')" aria-label="'+esc(e.labels[0])+'"></button>'};
+  const HOL={exp:1,nc:1},SEEN=new Set(),seg=e=>{SEEN.add(e.st);const {f,t}=clip(e),x=X(f),w=Wd(f,t);
+    const pos=HOL[e.st]?'left:clamp(0px,calc('+P(x+w/2)+' - max(6px,'+P(w/2)+')),calc(100% - max(12px,'+P(w)+')));width:max(12px,'+P(w)+')':'left:'+P(x)+';width:max(4px,'+P(w)+')';
+    return '<button class="yb s-'+e.st+'" data-ev="'+e.id+'" style="'+pos+'" aria-label="'+esc(e.labels[0])+'"></button>'};
   const dot=(e,c)=>(SEEN.add(c),'')+'<button class="yd '+c+'" data-ev="'+e.id+'" style="left:clamp(6px,'+P(X(e.from)+50/N)+',calc(100% - 6px))" aria-label="'+esc(e.d.title)+', '+fd(e.from)+'"></button>';
   let grid='';for(let ym=a.slice(0,7);ym<=z.slice(0,7);ym=ymAdd(ym,1))if(ym+'-01'>a)grid+='<i class="mline" style="left:'+P(X(ym+'-01'))+'"></i>';
   const today=T>=a&&T<=z?'<i class="tline" style="left:'+P(X(T))+'"></i>':'';
   const row=(label,sub,lanes,extra,cls,bg)=>'<div class="yr'+(cls?' '+cls:'')+'"><div class="yh">'+label+(sub?'<small>'+sub+'</small>':'')+'</div><div class="yt"><div class="ybg">'+grid+(bg||'')+today+'</div><div class="yti" style="height:'+(Math.max(1,lanes.length)*20+8)+'px">'+extra+lanes.map((ln,i)=>'<div class="ylane" style="top:'+(i*20+4)+'px">'+ln+'</div>').join('')+'</div></div></div>';
-  const px=d=>TW*days(a,d)/N,pack=G=>{ // groups share a lane when they do not overlap; a label goes right of its bars, else left, else only in the click
+  const px=d=>TW*days(a,d)/N,ext=e=>{const {f,t}=clip(e);let l=px(f),r=TW*(days(a,t)+1)/N;if(HOL[e.st]&&r-l<12){const c=(l+r)/2;l=Math.max(0,c-6);r=Math.min(TW,l+12);l=r-12}else if(r-l<4)r=l+4;return [l,r]},pack=G=>{ // groups share a lane when they do not overlap; a label goes right of its bars, else left, else only in the click
     const lanes=[];G.sort((p,q)=>p.from.localeCompare(q.from)).forEach(g=>{let i=lanes.findIndex(L=>L.every(o=>o.to<g.from||o.from>g.to));if(i<0){i=lanes.length;lanes.push([])}lanes[i].push(g)});
-    return lanes.map(L=>{let edge=-1e9;return L.map((g,j)=>{const f=g.from<a?a:g.from,t=g.to>z?z:g.to,x0=px(f),x1=TW*(days(a,t)+1)/N,nx=L[j+1],lim=nx?px(nx.from<a?a:nx.from)-(nx.dot?12:6):TW,w=g.label?tw(g.label,F11)+12:0,ro=g.dot?10:4,lo=g.dot?10:4;let l='';
+    return lanes.map(L=>{let edge=-1e9;return L.map((g,j)=>{const f=g.from<a?a:g.from,t=g.to>z?z:g.to,xs=g.xs||[],x0=Math.min(px(f),...xs.map(q=>q[0])),x1=Math.max(TW*(days(a,t)+1)/N,...xs.map(q=>q[1])),nx=L[j+1],lim=nx?px(nx.from<a?a:nx.from)-(nx.dot?12:6):TW,w=g.label?tw(g.label,F11)+12:0,ro=g.dot?10:4,lo=g.dot?10:4;let l='';
       if(w&&x1+ro+2+w<=lim){l='<span class="yl '+g.c+'" style="left:calc('+P(x1/TW*100)+' + '+ro+'px)">'+esc(g.label)+'</span>';edge=x1+ro+2+w}
       else if(w&&x0-lo-2-w>=edge+6&&x0-lo-2-w>=0){l='<span class="yl r '+g.c+'" style="right:calc('+P(100-x0/TW*100)+' + '+lo+'px)">'+esc(g.label)+'</span>';edge=Math.max(edge,x1+(g.dot?8:0))}
       else edge=Math.max(edge,x1);
@@ -908,7 +911,7 @@ function yearView(m,W,sz){
   for(const s of m.seasons){
     const all=s.G.map(c=>c.s),ready=s.S.ready,rx=ready>=a&&ready<=z?'<i class="rline" style="left:'+P(X(ready))+'"></i>':'';if(rx)SEEN.add('rl');
     let rows='';
-    const mvRow=()=>{const R=E.filter(e=>e.key==='mv');if(R.length)rows+=row('Rajasthan move','To Punjab and Haryana',pack([{from:R.map(e=>e.from).sort()[0],to:R.map(e=>e.to).sort().pop(),html:R.map(seg).join(''),label:R.some(e=>e.st==='late')?late(s.mv.late):'',c:'xr'}]),'','',rx)};
+    const mvRow=()=>{const R=E.filter(e=>e.key==='mv');if(R.length)rows+=row('Rajasthan move','To Punjab and Haryana',pack([{from:R.map(e=>e.from).sort()[0],to:R.map(e=>e.to).sort().pop(),html:R.map(seg).join(''),xs:R.map(ext),label:R.some(e=>e.st==='late')?late(s.mv.late):'',c:'xr'}]),'','',rx)};
     STEPS.forEach(k=>{if(k==='osm'&&s.mv)mvRow();   // the move happens between the parts and OSM
       const R=E.filter(e=>e.d.se===s.se&&e.d.k===k),by={};
       R.forEach(e=>{const q=e.d.L.join();(by[q]=by[q]||[]).push(e)});
@@ -917,7 +920,7 @@ function yearView(m,W,sz){
         else if(top.st==='use')st='uses spare days';else if(top.st==='nc')st='not confirmed';else if(top.st==='now'&&k==='osm')st=C.reduce((n,c)=>n+(c.osm.n||0),0)+' of '+C.reduce((n,c)=>n+c.osm.m,0)+' done';else if(top.st==='now'&&k==='appr'&&C.length===1&&C[0].st.appr.with)st='with '+C[0].st.appr.with;
         const t=[L.length===all.length?'':nm(L),st].filter(Boolean).join(', ');
         const hold=k==='appr'?E.filter(e=>e.key.startsWith(s.se+'hold')&&L.some(q=>e.key.endsWith(q))):[];
-        return {from:S.map(e=>e.from).sort()[0],to:S.map(e=>e.to).concat(hold.map(e=>e.to)).sort().pop(),html:S.map(seg).join('')+hold.map(e=>dot(e,'due')).join(''),dot:hold.length>0,label:cap(t),c:top.st==='late'?'xr':top.st==='use'?'xa':top.st==='done'?'mut':''}});
+        return {from:S.map(e=>e.from).sort()[0],to:S.map(e=>e.to).concat(hold.map(e=>e.to)).sort().pop(),html:S.map(seg).join('')+hold.map(e=>dot(e,'due')).join(''),xs:S.map(ext),dot:hold.length>0,label:cap(t),c:top.st==='late'?'xr':top.st==='use'?'xa':top.st==='done'?'mut':''}});
       let ex='',bg='';
       if(k==='osm'){const sp=E.find(e=>e.key===s.se+'spare');if(sp){SEEN.add('sp');const {f,t}=clip(sp);bg='<i class="yspare" style="left:'+P(X(f))+';width:'+P(Wd(f,t))+'"></i>'}}
       const lanes=pack(G);if(!lanes.length&&!ex)return;
@@ -929,7 +932,7 @@ function yearView(m,W,sz){
     h+='<div class="yg"><div class="ygh"><h3>'+s.name+'</h3><span>'+seasonWho(s.se)+'</span>'+(s.phase==='work'?hl(s.health):s.phase==='before'?hl('none','Not started'):hl('done',s.phase==='over'?'Finished':'Season running'))+'<span class="mut">Ready by '+fdw(ready)+'</span></div>'+rows+'</div>';
   }
   const O=E.filter(e=>e.kind==='other'||['mp','mpo','rjb'].includes(e.key));
-  if(O.length){const G=O.map(e=>{const pt=e.st==='pt'||e.from===e.to;return {from:e.from,to:e.to,dot:pt,html:pt?dot(e,'pt'):seg(e),label:e.d.x!=null?e.d.title:e.d.title.replace(/ go to parking spaces/,' to parking'),c:e.st==='done'?'mut':''}});
+  if(O.length){const G=O.map(e=>{const pt=e.st==='pt'||e.from===e.to;return {from:e.from,to:e.to,dot:pt,html:pt?dot(e,'pt'):seg(e),xs:pt?[]:[ext(e)],label:e.d.x!=null?e.d.title:e.d.title.replace(/ go to parking spaces/,' to parking'),c:e.st==='done'?'mut':''}});
     h+='<div class="yg"><div class="ygh"><h3>Other items</h3><span>Our own items, moves and returns</span></div>'+row('Items','',pack(G),'','')+'</div>'}
   let mh='';for(let ym=a.slice(0,7);ym<=z.slice(0,7);ym=ymAdd(ym,1)){const f=ym+'-01',w=Wd(f,mEnd(ym)<z?mEnd(ym):z),lbl=w*TW/100>34?mName(ym).slice(0,3):mName(ym).slice(0,1);
     mh+='<button class="ym'+(T.slice(0,7)===ym?' cur':'')+'" data-ym="'+ym+'" style="left:'+P(X(f))+';width:'+P(w)+'" aria-label="Open '+mName(ym)+' '+ym.slice(0,4)+'">'+lbl+(ym.endsWith('-01')||ym===a.slice(0,7)?'<small>'+ym.slice(0,4)+'</small>':'')+'</button>'}
@@ -993,10 +996,10 @@ function statesView(m,se,sz){
 /* ---------- the side sections ---------- */
 const kvs=a=>'<dl class="oc-kv">'+a.map(([k,v,c])=>'<div><dt>'+k+'</dt><dd'+(c?' class="'+c+'"':'')+'>'+v+'</dd></div>').join('')+'</dl>';
 const sec=(t,body,x,cls)=>'<section class="oc-card side-sec'+(cls?' '+cls:'')+'" aria-label="'+t+'"><div class="sh"><h2>'+t+'</h2>'+(x||'')+'</div><div class="sb">'+body+'</div></section>';
-function lateSec(m){
-  let h='',n=0;const it=(t,c,big,kv,mkk,note)=>{n++;h+='<div class="li li-'+c+'"><div class="lh">'+shape(mkk||'bad')+'<h3>'+t+'</h3></div><p class="big '+c+'">'+big+'</p>'+kvs(kv)+(note?'<p class="lnote">'+note+'</p>':'')+'</div>'};
-  for(const s of m.seasons){if(s.phase!=='work')continue;const S=s.S;
-    Gs(s).sort((a,b)=>b.osm.lateReady-a.osm.lateReady).forEach(c=>{const o=c.osm,a=c.st.appr;
+function lateItems(m,s){ // the late list's items for one season: [{key, html}]
+  const R=[];if(s.phase!=='work')return R;const S=s.S;let key='';
+  const it=(t,c,big,kv,mkk,note)=>{R.push({key,html:'<div class="li li-'+c+'"><div class="lh">'+shape(mkk||'bad')+'<h3>'+t+'</h3></div><p class="big '+c+'">'+big+'</p>'+kvs(kv)+(note?'<p class="lnote">'+note+'</p>':'')+'</div>'})};
+    Gs(s).sort((a,b)=>b.osm.lateReady-a.osm.lateReady).forEach(c=>{const o=c.osm,a=c.st.appr;key='st:'+c.s;
       if(a.state==='now'&&a.late>0){const hb=holdBy(m.D,s.se,c.s),kv=[['With '+a.with,'for '+dl(a.wait)],['Was due',fdw(a.plan[1])]];
         if(a.exp)kv.push(['Now expected',fdw(a.exp)]);
         if(hb)kv.push([fd(S.ready)+' holds if approved by',fdw(hb),'xr b']);else kv.push(['If approved today','Ready '+fd(o.ready)]);
@@ -1006,9 +1009,13 @@ function lateSec(m){
         if(o.need&&m.T<S.ready){kv.push(['Needed for '+fd(S.ready),f1(o.need)+' machines a day']);if(o.tech)kv.push(['Which means',o.techNeed+' technicians, not '+o.tech])}
         it(c.name+' OSM','xr','Ready '+fd(o.ready)+', '+late(o.lateReady),kv)}
       else if(c.h==='warn')it(c.name+' OSM','xa','Uses '+pl(o.spare,'spare day'),[...(o.pace?[['Done',o.n+' of '+o.m+' (count of '+fd(o.on)+')']]:[]),['Finishes',fdw(o.to)],['Machines ready',fdw(o.ready)+', on time']],'warn')});
-    if(s.mv&&s.mv.state==='now'&&s.mv.late>0)it('Rajasthan move','xr',late(s.mv.late),[['Was due',fdw(m.D.plan.moves[1])],['Now expected',fdw(s.mv.to)]]);
-    Gs(s).forEach(c=>{const x=STEPS.map(k=>c.st[k]).find(q=>q.nc);if(x){n++;h+='<div class="li"><div class="lh">'+ic('q',14)+'<h3>'+c.name+': '+(x.k==='parts'?'parts':STEP[x.k].toLowerCase())+'</h3></div><p class="big">Not confirmed. Was due '+fd(x.due||x.plan[0])+'</p></div>'}});
-    const on=s.G.filter(c=>c.osm.on).map(c=>c.osm.on).sort()[0];if(on&&s.G.some(c=>c.osm.state==='now')&&days(on,m.T)>7){n++;h+='<div class="li"><div class="lh">'+ic('clock',14)+'<h3>Counts are getting old</h3></div><p class="big">Last count '+fdw(on)+', '+dl(days(on,m.T))+' ago</p></div>'}}
+    key='mv';if(s.mv&&s.mv.state==='now'&&s.mv.late>0)it('Rajasthan move','xr',late(s.mv.late),[['Was due',fdw(m.D.plan.moves[1])],['Now expected',fdw(s.mv.to)]]);
+    Gs(s).forEach(c=>{const x=STEPS.map(k=>c.st[k]).find(q=>q.nc);if(x)R.push({key:'nc:'+c.s,html:'<div class="li"><div class="lh">'+ic('q',14)+'<h3>'+c.name+': '+(x.k==='parts'?'parts':STEP[x.k].toLowerCase())+'</h3></div><p class="big">Not confirmed. Was due '+fd(x.due||x.plan[0])+'</p></div>'})});
+    const on=s.G.filter(c=>c.osm.on).map(c=>c.osm.on).sort()[0];if(on&&s.G.some(c=>c.osm.state==='now')&&days(on,m.T)>7)R.push({key:'old',html:'<div class="li"><div class="lh">'+ic('clock',14)+'<h3>Counts are getting old</h3></div><p class="big">Last count '+fdw(on)+', '+dl(days(on,m.T))+' ago</p></div>'});
+  return R;
+}
+function lateSec(m){
+  const I=[].concat(...m.seasons.map(s=>lateItems(m,s))),h=I.map(x=>x.html).join(''),n=I.length;
   return sec('Late or at risk',h||'<p class="none ok">'+hl('ok','Nothing is late or at risk')+'</p>',n?'<span class="cnt">'+n+'</span>':'','late-sec');
 }
 function nextSec(m,V){
@@ -1120,7 +1127,7 @@ function page() {
   S0.ym = S0.ym || T.slice(0, 7); S0.pick = S0.pick || T; S0.sse = S0.sse || m.main.se; S0.yw = S0.yw || clampYw(ymAdd(T.slice(0, 7), -1));
   const sz = SZ = sizeOf(), full = items(m, false), V = dayEvents(m, full);
   const btn = (f, i, l, c) => '<button class="oc-btn' + (c || '') + '" data-form="' + f + '">' + ic(i) + '<span>' + l + '</span></button>';
-  const hdr = '<header class="hdr"><div class="ttl"><h1>Operations calendar</h1><p>' + fdl(T) + '<span class="oc-sep" aria-hidden="true"></span>' + (D.updated ? 'Last update ' + fdw(D.updated) : 'No updates yet') + '</p></div><div class="oc-acts">' + btn('rec', 'edit', 'Record update', ' pri') + btn('plan', 'shift', 'Change plan') + btn('add', 'plus', 'Add item') + btn('set', 'gear', 'Season settings') + '</div></header>';
+  const hdr = '<header class="hdr"><div class="ttl"><h1>Operations calendar</h1><p><span>' + fdl(T) + '</span><span class="lu">' + (D.updated ? 'Last update ' + fdw(D.updated) : 'No updates yet') + '</span></p></div><div class="oc-acts">' + btn('rec', 'edit', 'Record update', ' pri') + btn('plan', 'shift', 'Change plan') + btn('add', 'plus', 'Add item') + btn('set', 'gear', 'Season settings') + '</div></header>';
   const tabs = '<div class="tabs" role="group" aria-label="Calendar view">' + [['month', 'Month'], ['year', 'Year'], ['states', 'States']].map(([v, l]) => '<button data-cset="view:' + v + '" aria-pressed="' + (S0.view === v) + '">' + l + '</button>').join('') + '</div>';
   const nb = (k, n, dis, l) => '<button class="oc-btn i" data-' + k + '="' + n + '" aria-label="' + l + '"' + (dis ? ' disabled' : '') + '>' + ic(n < 0 ? 'l' : 'r') + '</button>';
   let title, nav = '';
