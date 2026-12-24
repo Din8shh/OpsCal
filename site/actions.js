@@ -4,6 +4,7 @@
    ctx: { today: "YYYY-MM-DD", now: "YYYY-MM-DD HH:mm", who: "name of the person saving" } */
 var GoalActions = (function () {
   var L = (typeof GoalLogic !== 'undefined') ? GoalLogic : require('./logic.js');
+  var C = (typeof SeasonCal !== 'undefined') ? SeasonCal : require('./season.js'); // the operations calendar's rules
 
   function fail(msg) { var e = new Error(msg); e.userFacing = true; throw e; }
   function str(v) { return v === undefined || v === null ? '' : String(v).trim(); }
@@ -517,21 +518,52 @@ var GoalActions = (function () {
     return ids[0];
   };
 
+  // ---------------------------------------------------------------- the operations calendar
+  // One action for the four buttons (Record update, Change plan, Add item, Season settings) and for removing an item.
+  // data: { form: the form as the person filled it in, seen: the form as it opened }. The form is applied to the
+  // latest rows with the calendar's own rules (site/season.js), so the page and the Sheet check it the same way.
+  function calReady(db) {
+    if (db.calMissing) fail('The calendar is not switched on yet: its tabs are not in the Google Sheet. Run setup in Apps Script first.');
+    if (!(db.seasons || []).length) fail('The calendar has no seasons yet: its starting template is not in the Google Sheet.');
+    var D = C.fromRows(db, ''), p = C.problem(D);
+    if (p) fail('The calendar can\'t be changed until the Sheet is fixed: ' + p);
+  }
+  A.calendar = function (db, d, ctx) {
+    calReady(db);
+    var before = {}; Object.keys(C.TABS).forEach(function (k) { before[k] = db[k].slice(); });
+    var D0 = C.fromRows(db, ctx.today), F = C.rebase(D0, d.form || {}, d.seen);
+    if (F.type === 'plan' && !str(F.who)) F = Object.assign({}, F, { who: ctx.who || '' });
+    var r = C.apply(D0, F);
+    if (r.err) fail(r.err);
+    if (!r.saved) fail('Nothing was changed, so there is nothing to save.');
+    C.toRows(r.D, db, function (prefix, rows) { return nextId(db, rows, prefix, 3); });
+    log(db, ctx, '', 'Calendar', 'Calendar: ' + r.saved);
+    return { saved: r.saved, undo: C.diffRows(before, db) }; // undo: the rows this save changed, as they were and as they are now
+  };
+  // Undo a calendar save: puts back the rows that save changed, unless someone has changed them since
+  A.calendarUndo = function (db, d, ctx) {
+    calReady(db);
+    try { C.undoRows(db, d.rows || []); } catch (e) { fail(e.message); }
+    log(db, ctx, '', 'Calendar', 'Calendar: undid "' + str(d.what) + '"');
+    return 'Undone';
+  };
+
   function run(db, action, data, ctx) {
     if (!A[action]) fail('Unknown action');
     ['goals', 'milestones', 'tasks', 'people', 'updates', 'goalStates'].forEach(function (k) { db[k] = db[k] || []; });
+    ['seasons', 'seasonStates', 'seasonSteps', 'osmCounts', 'planChanges', 'calItems'].forEach(function (k) { db[k] = db[k] || []; });
     return A[action](db, data || {}, ctx);
   }
   // Which records an action created, in order, so the website can swap the IDs it guessed for the ones the Sheet gave out
   function snapshot(db) {
     var o = { groups: {} };
-    ['goals', 'milestones', 'tasks'].forEach(function (k) { o[k] = {}; (db[k] || []).forEach(function (r) { o[k][r.id] = 1; }); });
+    ['goals', 'milestones', 'tasks', 'planChanges', 'calItems'].forEach(function (k) { o[k] = {}; (db[k] || []).forEach(function (r) { o[k][r.id] = 1; }); });
     (db.tasks || []).forEach(function (t) { if (t.group) o.groups[t.group] = 1; });
     return o;
   }
   function created(snap, db) {
     var o = {};
-    ['goals', 'milestones', 'tasks'].forEach(function (k) { o[k] = (db[k] || []).filter(function (r) { return !snap[k][r.id]; }).map(function (r) { return r.id; }); });
+    ['goals', 'milestones', 'tasks', 'planChanges', 'calItems'].forEach(function (k) { o[k] = (db[k] || []).filter(function (r) { return !snap[k][r.id]; }).map(function (r) { return r.id; }); });
     o.groups = []; (db.tasks || []).forEach(function (t) { if (t.group && !snap.groups[t.group] && o.groups.indexOf(t.group) < 0) o.groups.push(t.group); });
     return o;
   }

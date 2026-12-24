@@ -63,15 +63,16 @@ function parse() {
   if (h.indexOf('goal-') === 0 && h.length > 5) { const p = h.slice(5).split('/'); return { name: 'goal', id: p[0], st: p[1] || '' }; }
   if (h.indexOf('goal/') === 0) return { name: 'goal', id: h.split('/')[1], st: '' }; // links from the earlier design
   if (h === 'tasks') h = 'work';
-  if (['goals', 'work', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
-  return { name: 'home' }; // also #today and #calendar from the earlier design
+  if (['goals', 'calendar', 'work', 'people', 'you', 'install'].indexOf(h) >= 0) return { name: h };
+  return { name: 'home' }; // also #today from the earlier design
 }
 const mainW = () => { const m = $('#app'), cs = getComputedStyle(m); return m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
 const narrow = () => mainW() < 660; // the phone picture of Home and the goal page
+const wide = () => S.route.name === 'goal' || S.route.name === 'calendar'; // pages that need the width: the menu folds to icons
 function sideMode() {
   if (innerWidth < 680) return 'phone';
   if (S.sideOver) return 'over';
-  return innerWidth >= 1100 && S.route.name !== 'goal' && (store.get('gt.side') || 'open') === 'open' ? 'open' : 'rail';
+  return innerWidth >= 1100 && !wide() && (store.get('gt.side') || 'open') === 'open' ? 'open' : 'rail';
 }
 function side() {
   const m = sideMode(), sh = $('#shell'); if (!sh) return;
@@ -87,7 +88,7 @@ function toggleSide() {
   const m = sideMode(); if (m === 'phone') return;
   if (m === 'over') S.sideOver = false;
   else if (m === 'open') store.set('gt.side', 'rail');
-  else if (innerWidth >= 1100 && S.route.name !== 'goal') store.set('gt.side', 'open');
+  else if (innerWidth >= 1100 && !wide()) store.set('gt.side', 'open');
   else S.sideOver = true;
   side();
 }
@@ -123,16 +124,17 @@ function render() {
   if (S.route.name === 'goal') goalRoute(prev);
   side();
   const app = $('#app');
-  const v = { home: viewHome, goal: viewGoal, goals: viewGoals, work: viewWork, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
+  const v = { home: viewHome, goal: viewGoal, goals: viewGoals, calendar: viewCalendar, work: viewWork, people: viewPeople, you: viewYou, install: viewInstall }[S.route.name];
   keepInputs(app, () => {
     try { app.innerHTML = v(); }
     catch (e) { console.error(e); app.innerHTML = '<section class="card fr"><h2>Something went wrong on this page</h2><p>' + esc(e.message) + '</p><div class="acts left"><a class="btn" href="#home">Go to Home</a></div></section>'; }
   });
   document.body.classList.remove('gated');
   syncPill(); footer(); phoneChrome();
-  document.title = (S.route.name === 'goal' && M.g[S.route.id] ? M.g[S.route.id].title + ' · ' : '') + 'Pace · Goal Tracker';
+  document.title = (S.route.name === 'goal' && M.g[S.route.id] ? M.g[S.route.id].title + ' · ' : S.route.name === 'calendar' ? 'Operations calendar · ' : '') + 'Pace · Goal Tracker';
   S.lastW = mainW();
   if (S.route.name === 'goal') afterGoal();
+  if (S.route.name === 'calendar') Cal.after();
 }
 function refresh() { render(); if (S.sheet) renderSheet(); }
 function navigate() {
@@ -142,7 +144,7 @@ function navigate() {
 // Widths change the picture (the phone bands, the goal's timeline): redraw when the space really changed
 if (window.ResizeObserver) new ResizeObserver(() => {
   if (!D || !$('#app')) return; const w = mainW();
-  if (Math.abs(w - (S.lastW || 0)) > 4 && (narrow() !== (S.lastW < 660) || S.route.name === 'goal')) render(); // the goal page: the timeline's scale, and grid or state blocks
+  if (Math.abs(w - (S.lastW || 0)) > 4 && (narrow() !== (S.lastW < 660) || wide())) render(); // the goal page: the timeline's scale, and grid or state blocks; the calendar: its width and the year's scale
   else S.lastW = w;
   side();
 }).observe(document.documentElement);

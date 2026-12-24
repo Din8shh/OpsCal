@@ -84,7 +84,7 @@ assert.throws(() => goal(db0(), { target: '2027-13-01' }), /should be a date/);
   run(db, 'updateTask', { id: t, title: 'B', _was: { title: 'A' } }); assert.strictEqual(T(db, t).due, '2027-04-10'); }
 // guessed IDs: the site can see which records an action made
 { const db = db0(), s = A.snapshot(db); goal(db, { milestones: [{ title: 'M1' }], tasks: [{ title: 'T1', owner: 'Ravi', due: '2027-04-01' }] });
-  assert.deepStrictEqual(A.created(s, db), { goals: ['G-01'], milestones: ['M-001'], tasks: ['T-0001'], groups: [] }); }
+  assert.deepStrictEqual(A.created(s, db), { goals: ['G-01'], milestones: ['M-001'], tasks: ['T-0001'], planChanges: [], calItems: [], groups: [] }); }
 // file links on goals, milestones and tasks
 { const db = db0(), g = goal(db, { link: 'https://docs.google.com/spreadsheets/d/abc/edit' });
   assert.strictEqual(db.goals[0].link, 'https://docs.google.com/spreadsheets/d/abc/edit');

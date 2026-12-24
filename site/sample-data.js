@@ -209,4 +209,64 @@ var SAMPLE_DATA = (function () {
   set(d.tasks, 'T-0008', 'https://docs.google.com/spreadsheets/d/sample-mp-hiring-tracker/edit');
   set(d.tasks, 'T-0009', 'https://drive.google.com/file/d/sample-inspection-letter/view');
 })(SAMPLE_DATA);
+// The operations calendar (the Calendar page): made-up seasons, dates, machine counts and lead times, not real ones
+(function (d) {
+  function rows(keys, list) { return list.map(function (r) { var o = {}; keys.forEach(function (k, i) { o[k] = r[i] === undefined ? '' : r[i]; }); return o; }); }
+  d.seasons = rows(["id", "name", "short", "ready", "end", "rate", "apprDays", "orderDays", "vendorDays", "spareDays", "updated"], [
+    ["kharif","Kharif 2027","Kharif","2027-05-31","2027-08-28",undefined,6,3,18,5,"2027-03-18"],
+    ["rabi","Rabi 2027","Rabi","2027-10-13","2027-12-29",undefined,6,3,18,5,"2027-03-18"]
+  ]);
+  d.seasonStates = rows(["season", "state", "machines", "tech", "fromRJ"], [
+    ["kharif","Madhya Pradesh",360],
+    ["kharif","Haryana",130],
+    ["kharif","Punjab",90],
+    ["kharif","Rajasthan",120],
+    ["rabi","Punjab",90],
+    ["rabi","Haryana",130],
+    ["rabi","Rajasthan",120]
+  ]);
+  d.seasonSteps = rows(["season", "state", "step", "origFrom", "origTo", "from", "to", "started", "bh", "done", "expected"], [
+    ["kharif","Madhya Pradesh","Parts estimate","2027-02-04","2027-02-25","2027-02-04","2027-02-25",undefined,undefined,"2027-02-24"],
+    ["kharif","Madhya Pradesh","Approval","2027-02-26","2027-03-04","2027-02-26","2027-03-04",undefined,"2027-03-08"],
+    ["kharif","Madhya Pradesh","Order parts","2027-03-05","2027-03-08","2027-03-05","2027-03-08"],
+    ["kharif","Madhya Pradesh","Parts arrive","2027-03-09","2027-03-26","2027-03-09","2027-03-26"],
+    ["kharif","Madhya Pradesh","OSM","2027-04-12","2027-05-24","2027-04-12","2027-05-24"],
+    ["kharif","Haryana","Parts estimate","2027-02-04","2027-02-25","2027-02-04","2027-02-25",undefined,undefined,"2027-02-24"],
+    ["kharif","Haryana","Approval","2027-02-26","2027-03-04","2027-02-26","2027-03-04",undefined,"2027-03-01","2027-03-03"],
+    ["kharif","Haryana","Order parts","2027-03-05","2027-03-08","2027-03-05","2027-03-08",undefined,undefined,"2027-03-06"],
+    ["kharif","Haryana","Parts arrive","2027-03-09","2027-03-26","2027-03-09","2027-03-26"],
+    ["kharif","Haryana","OSM","2027-04-12","2027-05-24","2027-04-12","2027-05-24"],
+    ["kharif","Punjab","Parts estimate","2027-02-04","2027-02-25","2027-02-04","2027-02-25",undefined,undefined,"2027-02-23"],
+    ["kharif","Punjab","Approval","2027-02-26","2027-03-04","2027-02-26","2027-03-04",undefined,"2027-02-28","2027-03-02"],
+    ["kharif","Punjab","Order parts","2027-03-05","2027-03-08","2027-03-05","2027-03-08",undefined,undefined,"2027-03-05"],
+    ["kharif","Punjab","Parts arrive","2027-03-09","2027-03-26","2027-03-09","2027-03-26",undefined,undefined,"2027-03-18"],
+    ["kharif","Punjab","OSM","2027-04-12","2027-05-24","2027-04-12","2027-05-24"],
+    ["kharif","Rajasthan","Parts estimate","2027-02-04","2027-02-25","2027-02-04","2027-02-25",undefined,undefined,"2027-02-25"],
+    ["kharif","Rajasthan","Approval","2027-02-26","2027-03-04","2027-02-26","2027-03-04",undefined,"2027-03-02","2027-03-10"],
+    ["kharif","Rajasthan","Order parts","2027-03-05","2027-03-08","2027-03-05","2027-03-08",undefined,undefined,"2027-03-12"],
+    ["kharif","Rajasthan","Parts arrive","2027-03-09","2027-03-26","2027-03-09","2027-03-26",undefined,undefined,undefined,"2027-04-14"],
+    ["kharif","Rajasthan","OSM","2027-04-12","2027-05-24","2027-04-12","2027-05-24"],
+    ["rabi","Punjab","Parts estimate","2027-07-29","2027-08-07","2027-07-29","2027-08-07"],
+    ["rabi","Punjab","Approval","2027-08-08","2027-08-14","2027-08-08","2027-08-14"],
+    ["rabi","Punjab","Order parts","2027-08-15","2027-08-18","2027-08-15","2027-08-18"],
+    ["rabi","Punjab","Parts arrive","2027-08-19","2027-09-05","2027-08-19","2027-09-05"],
+    ["rabi","Punjab","OSM","2027-09-15","2027-10-07","2027-09-15","2027-10-07"],
+    ["rabi","Haryana","Parts estimate","2027-07-29","2027-08-07","2027-07-29","2027-08-07"],
+    ["rabi","Haryana","Approval","2027-08-08","2027-08-14","2027-08-08","2027-08-14"],
+    ["rabi","Haryana","Order parts","2027-08-15","2027-08-18","2027-08-15","2027-08-18"],
+    ["rabi","Haryana","Parts arrive","2027-08-19","2027-09-05","2027-08-19","2027-09-05"],
+    ["rabi","Haryana","OSM","2027-09-15","2027-10-07","2027-09-15","2027-10-07"],
+    ["rabi","Rajasthan","Move to Punjab and Haryana","2027-08-30","2027-09-11","2027-08-30","2027-09-11"],
+    ["kharif","Madhya Pradesh","Leave parking"],
+    ["rabi","Rajasthan","Go home"]
+  ]);
+  d.osmCounts = rows(["season", "state", "on", "machinesDone"], [
+  ]);
+  d.planChanges = rows(["id", "on", "what", "now", "was", "why", "by"], [
+  ]);
+  d.calItems = rows(["id", "title", "from", "to", "where", "rep", "person"], [
+    ["I-001","Fleet review call","2027-03-26",undefined,"All 4 states","Every month","Strategy team"],
+    ["I-002","Safety refresher for technicians","2027-04-06","2027-04-07","Head office","Does not repeat","Training team"]
+  ]);
+})(SAMPLE_DATA);
 if (typeof module !== 'undefined') module.exports = { SAMPLE_DATA: SAMPLE_DATA, SAMPLE_TODAY: SAMPLE_TODAY };

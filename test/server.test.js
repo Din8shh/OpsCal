@@ -9,7 +9,7 @@ assert.strictEqual(ctx.setup(), 'Setup done');
 vm.runInContext("VIEW_CODE = 'change-me-view'; EDIT_PASSCODE = 'change-me-edit';", ctx);
 assert.strictEqual(ctx.setup(), 'Setup done', 'rerun with blanked codes keeps stored ones');
 assert.ok(!sheets.Sheet1, 'blank Sheet1 removed');
-assert.deepStrictEqual(Object.keys(sheets).sort(), ['Goal states', 'Goals', 'Milestones', 'Settings', 'Tasks', 'Teams & People', 'Updates']);
+assert.deepStrictEqual(Object.keys(sheets).sort(), ['Calendar items', 'Goal states', 'Goals', 'Milestones', 'OSM counts', 'Plan changes', 'Season states', 'Season steps', 'Seasons', 'Settings', 'Tasks', 'Teams & People', 'Updates']);
 const get = code => JSON.parse(ctx.doGet({ parameter: { code } }).text);
 const post = (action, data, passcode = 'edit-goals') => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ passcode, who: 'Dinesh Y.', action, data }) } }).text);
 const L = require('../site/logic.js');

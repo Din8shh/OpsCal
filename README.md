@@ -4,7 +4,7 @@ Live site: https://din8shh.github.io/OpsCal/
 
 A tracker for the business goals of the year. Each **goal** has a target date and is planned backwards into **milestones**, and each milestone into **tasks**. An **approval** is a task whose owner is the approver, so sign-off chains show up as real steps.
 
-- **Data** lives in a Google Sheet (tabs: Goals, Goal states, Milestones, Tasks, Updates, Teams & People, Settings).
+- **Data** lives in a Google Sheet (tabs: Goals, Goal states, Milestones, Tasks, Updates, Teams & People, Settings, and for the operations calendar Seasons, Season states, Season steps, OSM counts, Plan changes, Calendar items).
 - **Service**: a small Google Apps Script web app attached to the Sheet. It hands the records to the website and saves changes. Saving needs the edit passcode.
 - **Website**: static files in `site/`, published to GitHub Pages by `.github/workflows/pages.yml` on every push to `main`. The site asks for a view code once per device.
 - The website shows a change straight away, then saves it to the Sheet. Anyone can click **New** or **Add task**; the first time they save, the site asks for the edit passcode and their name, and remembers both on that device.
@@ -20,6 +20,7 @@ Every goal is a numbered run of **steps** (the Sheet calls them milestones; thei
 - **Goals** lists every goal with where it stands (*Step n of N*). **Work** lists what needs action, what is due this week, all open work and what is done, with a person and state filter and search. **People** shows each team's load and the team directory, and is where people, teams and state heads are added.
 - **Jump to** (**Ctrl K** or **Cmd K**, or **/**) finds any page, goal, step, task or person, or runs a command. The sidebar folds to a rail with **Ctrl \\** (**Cmd \\** on a Mac).
 - **Nudge** writes a ready message for a person. Nothing is sent from the tracker: copy it, or open it in WhatsApp or email and send it yourself.
+- **Calendar** is the operations calendar for the machine seasons (kharif in all four states, rabi in Punjab and Haryana): the parts estimate, approval, parts order, parts arriving and OSM for each state, worked back from the date the machines must be ready. **Month** is a real calendar with what happened, what is due and what is late on each day; **Year** shows each step across the year; **States** shows each state's steps. *Record update* (a step's dates or the machine counts), *Change plan* (always with a reason; the first plan is kept), *Add item* and *Season settings* (ready date, last day, technicians, the Rajasthan split, return dates) change it. Every form shows what the change does to the ready date before saving, and each save can be undone from the message that confirms it. Status and days late are worked out on the page and never stored.
 - **Review** is a full-screen, page-by-page view for meetings: the Home bands, then each goal with its grid. Confidential goals are always left out of it.
 - **New goal** opens a planner that asks one question at a time and plans steps backwards from the target date, with a live preview of the goal's Home band.
 
@@ -55,7 +56,9 @@ Every goal is a numbered run of **steps** (the Sheet calls them milestones; thei
 
 To change a code later: open Apps Script, put the new code in the constant, run **setup** again.
 
-Upgrading from an earlier version: paste the new `Code.gs`, run **setup** again (it adds the new tab, columns and settings and keeps your rows), then deploy a new version. The Pace version adds *Start date*, *Time used* and *Work done* to the Goals tab; existing goals start counting time from their earliest task.
+Upgrading from an earlier version: paste the new `Code.gs`, run **setup** again (it adds the new tab, columns and settings and keeps your rows), then deploy a new version.
+
+The operations calendar's starting seasons (dates, machine counts, lead times) are never in this repository. `START_SEASONS` in `Code.gs` is `null` here; the copy pasted into Apps Script has the real template filled in, and setup writes it once, only while the Seasons tab is empty. Until setup has run, the calendar tabs are missing and the rest of the site works as before; the Calendar page says it is not switched on yet. The Pace version adds *Start date*, *Time used* and *Work done* to the Goals tab; existing goals start counting time from their earliest task.
 
 After editing `Code.gs` in a later version, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
 
@@ -89,13 +92,13 @@ After editing `Code.gs` in a later version, use **Deploy > Manage deployments > 
 
 | Path | What it is |
 | --- | --- |
-| `site/` | The website as published. `logic.js` holds the rules and `actions.js` the changes; both are shared with the service. `app.js` is generated. |
+| `site/` | The website as published. `logic.js` holds the rules, `season.js` the operations calendar's rules and its Sheet converters, and `actions.js` the changes; all three are shared with the service. `app.js` is generated. |
 | `src/app/` | The website's screens, in parts. Rebuild `site/app.js` after a change: `node tools/build-app.js` |
 | `apps-script/server.js` | The service source. |
 | `apps-script/Code.gs` | Generated: service plus the shared rules and changes, ready to paste. |
 | `tools/build-gs.js` | Rebuilds `Code.gs`: `node tools/build-gs.js` |
 | `site/sw.js`, `site/manifest.webmanifest`, `site/icons/` | What makes Pace installable and open offline. |
-| `test/` | `node test/logic.test.js`, `node test/actions.test.js` and `node test/server.test.js`. `test/fake-gas.js` runs `Code.gs` against a pretend Sheet. |
+| `test/` | `node test/logic.test.js`, `node test/actions.test.js`, `node test/server.test.js`, `node test/season.test.js` and `node test/calendar.test.js`. `test/fake-gas.js` runs `Code.gs` against a pretend Sheet. The calendar's rule cases (`season-cases.js`) run on made-up data; their answers (`season.expect.json`) come from the frozen design's own engine. |
 
 Run the site locally with `cd site && python3 -m http.server 8000`.
 
